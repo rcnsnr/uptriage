@@ -1,0 +1,70 @@
+[normal]
+installed = [
+    { name = "uptriage-sb-security" },
+    { name = "uptriage-sb-ordinary" },
+    { name = "uptriage-sb-held" },
+    { name = "linux-image-uptriage-sb" },
+]
+holds = ["uptriage-sb-held"]
+
+[[normal.repository]]
+name = "security"
+suite = "noble-security"
+package = [
+    { name = "uptriage-sb-security", version = "2.0" },
+    { name = "uptriage-sb-held", version = "2.0" },
+    { name = "linux-image-uptriage-sb", version = "2.0" },
+]
+
+[[normal.repository]]
+name = "updates"
+suite = "noble-updates"
+package = [{ name = "uptriage-sb-ordinary", version = "2.0" }]
+
+[removal]
+installed = [
+    { name = "uptriage-sb-removal-root" },
+    { name = "uptriage-sb-removal-anchor" },
+    { name = "uptriage-sb-safe-peer" },
+]
+
+[[removal.repository]]
+name = "security"
+suite = "noble-security"
+package = [
+    { name = "uptriage-sb-removal-root", version = "2.0", conflicts = "uptriage-sb-removal-anchor" },
+    { name = "uptriage-sb-safe-peer", version = "2.0" },
+]
+
+[config]
+installed = [{ name = "uptriage-sb-conffile", configuration = "baseline=true\n" }]
+
+[[config.repository]]
+name = "security"
+suite = "noble-security"
+package = [{ name = "uptriage-sb-conffile", version = "2.0", configuration = "vendor=true\n" }]
+
+[partial]
+installed = [{ name = "uptriage-sb-broken" }, { name = "uptriage-sb-later" }]
+
+[[partial.repository]]
+name = "security"
+suite = "noble-security"
+package = [{ name = "uptriage-sb-broken", version = "2.0", failing_postinst = true }]
+
+[[partial.repository]]
+name = "updates"
+suite = "noble-updates"
+package = [{ name = "uptriage-sb-later", version = "2.0" }]
+
+[platform]
+installed = [
+    { name = "linux-image-uptriage-platform-sb", boot_release = "8.8.0-1-uptriage-sb" },
+]
+
+[[platform.repository]]
+name = "security"
+suite = "noble-security"
+package = [
+    { name = "linux-image-uptriage-platform-sb", version = "2.0", boot_release = "8.8.0-1-uptriage-sb" },
+]

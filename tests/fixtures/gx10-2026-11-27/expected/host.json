@@ -1,0 +1,59 @@
+{
+  "vendor": "ASUSTeK COMPUTER INC.",
+  "product": "GX10",
+  "profile_id": "gb10-dgxos",
+  "running_kernel": "7.0.0-1025-nvidia",
+  "driver_branch": 595,
+  "kernels": [
+    {
+      "version": "6.11.0-1014-nvidia",
+      "has_image": true,
+      "nvidia_module_branch": null
+    },
+    {
+      "version": "6.14.0-1015-nvidia",
+      "has_image": true,
+      "nvidia_module_branch": null
+    },
+    {
+      "version": "6.17.0-1008-nvidia",
+      "has_image": true,
+      "nvidia_module_branch": 590
+    },
+    {
+      "version": "6.17.0-1014-nvidia",
+      "has_image": false,
+      "nvidia_module_branch": null
+    },
+    {
+      "version": "6.17.0-1018-nvidia",
+      "has_image": false,
+      "nvidia_module_branch": null
+    },
+    {
+      "version": "6.17.0-1021-nvidia",
+      "has_image": false,
+      "nvidia_module_branch": null
+    },
+    {
+      "version": "6.17.0-1031-nvidia",
+      "has_image": true,
+      "nvidia_module_branch": null
+    },
+    {
+      "version": "7.0.0-1019-nvidia",
+      "has_image": true,
+      "nvidia_module_branch": 595
+    },
+    {
+      "version": "7.0.0-1024-nvidia",
+      "has_image": true,
+      "nvidia_module_branch": 595
+    },
+    {
+      "version": "7.0.0-1025-nvidia",
+      "has_image": true,
+      "nvidia_module_branch": 595
+    }
+  ]
+}

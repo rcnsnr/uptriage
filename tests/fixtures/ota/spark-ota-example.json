@@ -1,0 +1,14 @@
+{
+  "metadata": {
+    "name": "synthetic-reference",
+    "releaseDate": "2026-11-17",
+    "required_match": 70
+  },
+  "software": [
+    {"name": "kernel", "version": "7.0.0-1019-nvidia"},
+    {"name": "driver", "version": "580.178.04"}
+  ],
+  "packages": [
+    {"name": "example-platform-package", "version": "1.0-1"}
+  ]
+}

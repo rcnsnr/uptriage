@@ -1,0 +1,386 @@
+"""Command implementations: scan, explain, profile (v0.1 read-only)."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
+from pathlib import Path
+
+from uptriage import __version__
+from uptriage.backends import gpu as gpu_backend
+from uptriage.backends import system as system_backend
+from uptriage.backends.apt_meta import PythonAptMetaSource
+from uptriage.backends.apt_sim import SimulationResult, simulate_dist_upgrade
+from uptriage.backends.system import FsRoot
+from uptriage.backends.vendor_ota import detect_track
+from uptriage.context import RunContext
+from uptriage.errors import EnvironmentUnsupported, GateBlocked
+from uptriage.model import (
+    TIER_SHORT,
+    Classification,
+    HostSummary,
+    PackageUpdate,
+    ScanReport,
+    TrackState,
+)
+from uptriage.policy import impact as impact_policy
+from uptriage.policy.classify import classify
+from uptriage.profiles import DetectionResult, Profile, detect_profile, load_profiles
+from uptriage.util import log as log_util
+from uptriage.util.proc import RealRunner, Runner
+
+log = log_util.get("commands")
+
+
+def _check_environment() -> None:
+    if sys.platform != "linux":
+        raise EnvironmentUnsupported("Linux with APT and dpkg is required")
+    for path in ("/usr/bin/apt-get", "/usr/bin/dpkg", "/usr/bin/dpkg-query"):
+        if not os.access(path, os.X_OK):
+            raise EnvironmentUnsupported(f"required executable is unavailable: {path}")
+    try:
+        import apt  # noqa: F401
+        import apt_pkg  # noqa: F401
+    except ImportError as exc:
+        raise EnvironmentUnsupported(
+            "use the system Python with the python3-apt system package"
+        ) from exc
+
+
+def _service_unit_checker(fs: FsRoot) -> Callable[[PackageUpdate], bool]:
+    cache: dict[tuple[str, str | None], bool] = {}
+
+    def check(update: PackageUpdate) -> bool:
+        name = update.name.split(":", 1)[0]
+        key = (name, update.arch)
+        if key not in cache:
+            stems = [name, f"{name}:{update.arch}"] if update.arch else [name]
+            cache[key] = any(
+                line.endswith(".service")
+                for stem in stems
+                for line in (fs.read_text(f"/var/lib/dpkg/info/{stem}.list") or "").splitlines()
+            )
+        return cache[key]
+
+    return check
+
+
+@dataclass(frozen=True, slots=True)
+class ScanSnapshot:
+    report: ScanReport
+    context: RunContext
+    system: system_backend.SystemInfo
+    profile: Profile
+    meta: PythonAptMetaSource
+    runner: Runner
+
+
+def _detect(
+    args: argparse.Namespace,
+    ctx: RunContext,
+    sysinfo: system_backend.SystemInfo,
+    gpu: gpu_backend.GpuInfo,
+    *,
+    trusted_builtin: bool = False,
+) -> DetectionResult:
+    local_profiles = FsRoot(ctx.root).path("/etc/uptriage/profiles.d")
+    forced_id = args.profile or ctx.config.profile
+    if trusted_builtin and forced_id not in (None, "auto"):
+        raise GateBlocked("apply requires automatic detection with built-in profiles")
+    detection = detect_profile(
+        load_profiles(extra_dir=None if trusted_builtin else local_profiles),
+        sysinfo,
+        gpu.name,
+        forced_id=forced_id,
+    )
+    if detection.forced and not detection.compatible:
+        print(
+            f"uptriage: warning: profile {detection.profile.id!r} does not match this host",
+            file=sys.stderr,
+        )
+    return detection
+
+
+def _flagged(names: set[str], update: PackageUpdate) -> bool:
+    name = update.name.split(":", 1)[0]
+    return name in names or (bool(update.arch) and f"{name}:{update.arch}" in names)
+
+
+def _simulation_summary(simulation: SimulationResult) -> tuple[str, tuple[str, ...]]:
+    if simulation.exit_code or simulation.unparsed_lines:
+        return (
+            "simulation_unavailable",
+            ("APT simulation was incomplete; holding and phasing may be partial.",),
+        )
+    counts = (
+        (simulation.removals(), "removal(s)"),
+        (simulation.new_installs(), "new package(s)"),
+        (simulation.downgrades(), "downgrade(s)"),
+    )
+    return "ok", tuple(
+        f"Full APT simulation includes {len(entries)} {description}."
+        for entries, description in counts
+        if entries
+    )
+
+
+def gather_snapshot(args: argparse.Namespace, *, trusted_builtin: bool = False) -> ScanSnapshot:
+    """Discover a read-only snapshot for both scan and planning."""
+    _check_environment()
+    ctx = RunContext.create(Path(args.config) if args.config else None)
+    fs = FsRoot(ctx.root)
+    runner = RealRunner()
+
+    sysinfo = system_backend.collect(fs, runner)
+    gpu = gpu_backend.query_gpu(fs)
+    detection = _detect(args, ctx, sysinfo, gpu, trusted_builtin=trusted_builtin)
+    profile = detection.profile
+
+    running_module = next((kernel for kernel in sysinfo.kernels if kernel.running), None)
+    version = sysinfo.loaded_module_version or gpu.driver_version
+    major = version.partition(".")[0] if version else ""
+    driver_branch = int(major) if major.isdecimal() else None
+    if driver_branch is None and running_module:
+        driver_branch = running_module.nvidia_module_branch
+    with ThreadPoolExecutor(max_workers=1) as workers:
+        simulated = workers.submit(simulate_dist_upgrade, runner, timeout=5)
+        meta = PythonAptMetaSource(fs, runner)
+        updates = meta.upgradable()
+        held = meta.holds()
+        simulation = simulated.result()
+    track: tuple[TrackState, str | None] = (TrackState.NOT_APPLICABLE, None)
+    if profile.vendor_ota:
+        metadata_path = fs.path(ctx.config.vendor_ota_metadata_dir)
+        track = detect_track(
+            metadata_path,
+            version,
+            meta.installed,
+            threshold_pct=profile.vendor_ota.get("torn_threshold_pct", 70),
+        )
+    dashboard = system_backend.query_dashboard(
+        fs,
+        runner,
+        unit=profile.dashboard.get("admin_unit"),
+        executable=profile.dashboard.get("admin_exe"),
+    )
+    host = _host_summary(sysinfo, gpu, detection, driver_branch, track, dashboard, meta)
+    apt_status, simulation_notes = _simulation_summary(simulation)
+    phased = set(simulation.phased)
+    kept = set(simulation.kept_back)
+
+    service_check = _service_unit_checker(fs)
+    classifications: list[Classification] = []
+    for update in updates:
+        tier, rule_id, reasons, flags = classify(
+            update,
+            profile,
+            overrides=ctx.config.overrides,
+            cluster=ctx.config.cluster,
+            codename=sysinfo.os_release.codename,
+            os_version=sysinfo.os_release.version_id,
+            current_branch=driver_branch,
+        )
+        impacts, _impact_rules = impact_policy.evaluate(
+            update, profile, headless=sysinfo.headless, has_service_unit=service_check(update)
+        )
+        disposition = {
+            label
+            for label, names in (("held", held), ("phased", phased), ("kept_back", kept))
+            if _flagged(names, update)
+        }
+        classifications.append(
+            Classification(
+                update=update,
+                tier=tier,
+                rule_id=rule_id,
+                impacts=impacts,
+                reasons=reasons,
+                flags=flags | disposition,
+            )
+        )
+
+    report = ScanReport(
+        tool_version=__version__,
+        generated_at=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        host=host,
+        updates=tuple(classifications),
+        planes=(
+            ("apt", apt_status),
+            ("snap", "unimplemented"),
+            ("flatpak", "unimplemented"),
+            ("fwupd", "unimplemented"),
+        ),
+        reboot_required=sysinfo.reboot_required,
+        simulation_notes=simulation_notes,
+    )
+    return ScanSnapshot(report, ctx, sysinfo, profile, meta, runner)
+
+
+def gather_scan(args: argparse.Namespace) -> ScanReport:
+    return gather_snapshot(args).report
+
+
+def _host_summary(
+    sysinfo: system_backend.SystemInfo,
+    gpu: gpu_backend.GpuInfo,
+    detection: DetectionResult,
+    driver_branch: int | None,
+    track: tuple[TrackState, str | None],
+    dashboard: system_backend.DashboardInfo,
+    meta: PythonAptMetaSource,
+) -> HostSummary:
+    dgx = sysinfo.dgx_release
+    driver_version = gpu.driver_version or sysinfo.loaded_module_version
+    running_module = next((kernel for kernel in sysinfo.kernels if kernel.running), None)
+    flavor = sysinfo.loaded_module_flavor or (
+        running_module.nvidia_module_flavor if running_module else None
+    )
+    driver_source = "unknown"
+    if (
+        running_module
+        and running_module.nvidia_module_branch
+        and not running_module.has_dkms_module
+    ):
+        module_package = f"linux-modules-nvidia-{driver_branch}-open-{sysinfo.running_kernel}"
+        source = meta.installed_source(module_package)
+        if source and source.startswith(
+            ("linux-restricted-modules-nvidia-", "linux-restricted-signatures-nvidia-")
+        ):
+            driver_source = "ubuntu-restricted"
+    return HostSummary(
+        profile_id=detection.profile.id,
+        device_class=detection.profile.device_class,
+        vendor=sysinfo.dmi.get("sys_vendor"),
+        product=sysinfo.dmi.get("product_name"),
+        os=sysinfo.os_release.os_id,
+        codename=sysinfo.os_release.codename,
+        os_version=sysinfo.os_release.version_id,
+        dgx_os_version=dgx.get("DGX_SWBUILD_VERSION"),
+        running_kernel=sysinfo.running_kernel,
+        driver_version=driver_version,
+        driver_branch=driver_branch,
+        driver_flavor=flavor,
+        driver_source=driver_source,
+        gpu_memory_mode=sysinfo.gpu_memory_mode,
+        vendor_track=track[0],
+        vendor_track_detail=track[1],
+        headless=sysinfo.headless,
+        dashboard_present=dashboard.present,
+        dashboard_active=dashboard.active,
+    )
+
+
+def cmd_scan(args: argparse.Namespace) -> int:
+    report = gather_scan(args)
+    from uptriage.report import json_out, text
+
+    if args.tier:
+        report_view = replace(
+            report,
+            updates=tuple(item for item in report.updates if TIER_SHORT[item.tier] in args.tier),
+        )
+    else:
+        report_view = report
+
+    if args.format == "json":
+        sys.stdout.write(json_out.render(report_view))
+    else:
+        sys.stdout.write(text.render(report_view, color=args.color))
+    return report.exit_code()
+
+
+def cmd_explain(args: argparse.Namespace) -> int:
+    report = gather_scan(args)
+    for item in report.updates:
+        update = item.update
+        if args.package in {update.name, f"{update.name.split(':')[0]}:{update.arch}"}:
+            if args.format == "json":
+                import json
+
+                sys.stdout.write(json.dumps(item.to_dict(), indent=2) + "\n")
+            else:
+                _render_explain(item, report)
+            return 0
+    print(f"uptriage: no pending update for package {args.package!r}", file=sys.stderr)
+    return 1
+
+
+def _render_explain(item: Classification, report: ScanReport) -> None:
+    u = item.update
+    print(f"{u.name} {u.installed_version or '-'} -> {u.candidate_version}   ({u.action.value})")
+    print(f"  Source package : {u.source_name or '?'}")
+    for o in u.origins:
+        suite = o.suite or "-"
+        version_priority = (
+            f", candidate priority {o.version_priority}" if o.version_priority is not None else ""
+        )
+        print(
+            f"  Origin         : {o.label or o.origin or '?'} ({o.site}, suite: {suite}, "
+            f"source priority {o.priority}{version_priority})"
+        )
+    print(f"  Tier           : {item.tier.value}   [{item.rule_id}]")
+    for reason in item.reasons:
+        print(f"                   - {reason}")
+    impacts = ", ".join(sorted(i.value for i in item.impacts))
+    print(f"  Impacts        : {impacts}")
+    if item.flags:
+        print(f"  Flags          : {', '.join(sorted(item.flags))}")
+    if item.tier.value.startswith("T1"):
+        print("  Default policy : not applied by `uptriage apply` unless --include-vendor")
+    elif item.tier.value.startswith("T0"):
+        print("  Default policy : never applied automatically (platform)")
+
+
+def cmd_profile(args: argparse.Namespace) -> int:
+    _check_environment()
+    ctx = RunContext.create(Path(args.config) if args.config else None)
+    fs = FsRoot(ctx.root)
+    runner = RealRunner()
+    sysinfo = system_backend.collect(fs, runner)
+    gpu = gpu_backend.query_gpu(fs)
+    detection = _detect(args, ctx, sysinfo, gpu)
+    print(f"profile: {detection.profile.id} — {detection.profile.name}")
+    print(
+        f"score  : {detection.score} (min {detection.profile.min_score})"
+        + (" [forced]" if detection.forced else "")
+    )
+    for result in detection.signal_results:
+        mark = "ok " if result.matched else "no "
+        req = " required" if result.signal.required else ""
+        print(f"  [{mark}] {result.signal.kind}{req}: {result.detail} (+{result.signal.score})")
+    return 0
+
+
+def cmd_preboot(args: argparse.Namespace) -> int:
+    from uptriage.verify.kernel import check_boot
+
+    ctx = RunContext.create(Path(args.config) if args.config else None)
+    fs = FsRoot(ctx.root)
+    system = system_backend.collect(fs, RealRunner())
+    gpu = gpu_backend.query_gpu(fs)
+    detection = _detect(args, ctx, system, gpu)
+    version = system.loaded_module_version or gpu.driver_version or ""
+    major = version.partition(".")[0]
+    branch = int(major) if major.isdecimal() else None
+    check = check_boot(
+        fs,
+        system.kernels,
+        branch=branch,
+        require_nvidia=detection.profile.device_class == "gb10" or bool(gpu.name),
+        selected=args.kernel,
+    )
+    if args.format == "json":
+        import json
+        from dataclasses import asdict
+
+        print(json.dumps(asdict(check), indent=2))
+    else:
+        estimate = " (estimated)" if check.estimated else ""
+        print(f"Boot kernel: {check.kernel or 'unknown'}{estimate}")
+        print(check.reason if check.ok else f"DO NOT REBOOT: {check.reason}")
+    return 0 if check.ok else 20

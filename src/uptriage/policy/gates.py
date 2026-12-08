@@ -1,0 +1,201 @@
+"""Safety checks over the package changes resolved for a plan batch."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from uptriage.model import Classification, GateResult, HostSummary, Severity, Tier, TrackState
+from uptriage.policy.matchers import is_dkms_package, kernel_version_of, package_branch
+from uptriage.profiles import Profile
+
+_FIRST_CDMM_BRANCH = 615
+
+
+def blocking_gate(
+    gate_id: str, subjects: tuple[str, ...], reason: str, remediation: str | None = None
+) -> GateResult:
+    return GateResult(
+        gate_id,
+        Severity.CRITICAL,
+        True,
+        subjects,
+        reason,
+        remediation,
+    )
+
+
+def _gpu_branch(item: Classification, profile: Profile) -> int | None:
+    return package_branch(item.update.name, item.update.candidate_version, profile)
+
+
+def _is_gpu_platform(item: Classification, profile: Profile) -> bool:
+    return item.tier is Tier.T0_PLATFORM and (
+        item.rule_id.startswith("TIER.T0.GPU_") or _gpu_branch(item, profile) is not None
+    )
+
+
+def _primary_origin(item: Classification, profile: Profile) -> bool:
+    if profile.driver.get("primary_source") != "ubuntu-restricted":
+        return False
+    known_ubuntu_origins = profile.tier_lists("T2").get("origins", [])
+    return all(
+        origin.trusted
+        and origin.origin in known_ubuntu_origins
+        and origin.component == "restricted"
+        for origin in item.update.origins
+    ) and bool(item.update.origins)
+
+
+def _gpu_gates(
+    items: tuple[Classification, ...],
+    host: HostSummary,
+    profile: Profile,
+    *,
+    allow_branch_change: bool,
+) -> tuple[tuple[GateResult, ...], frozenset[int]]:
+    gates: list[GateResult] = []
+    gpu_items = tuple(item for item in items if _is_gpu_platform(item, profile))
+    foreign = tuple(
+        item.update.name
+        for item in gpu_items
+        if "from_cuda_repo" in item.flags or not _primary_origin(item, profile)
+    )
+    if foreign:
+        gates.append(
+            blocking_gate(
+                "G-FOREIGN",
+                foreign,
+                "The GPU update is not exclusively from the profile's primary driver source.",
+                "Use candidates from the configured primary Ubuntu driver repository.",
+            )
+        )
+    dkms = tuple(item.update.name for item in items if is_dkms_package(item.update.name))
+    if dkms and host.driver_source == "ubuntu-restricted":
+        gates.append(
+            blocking_gate(
+                "G-DKMS",
+                dkms,
+                "The batch introduces or changes DKMS packages on a precompiled NVIDIA stack.",
+                "Use the precompiled modules for this driver and kernel.",
+            )
+        )
+
+    branches = {
+        item.update.name: branch
+        for item in gpu_items
+        if "transitional" not in item.flags and (branch := _gpu_branch(item, profile)) is not None
+    }
+    targets = frozenset(branches.values())
+    changed = tuple(name for name, branch in branches.items() if branch != host.driver_branch)
+    if len(targets) > 1:
+        gates.append(
+            blocking_gate(
+                "G-BRANCH", tuple(branches), "The batch mixes incompatible NVIDIA driver branches."
+            )
+        )
+    elif changed:
+        target = next(iter(targets))
+        verifiable = host.driver_branch is not None
+        authorized = allow_branch_change and verifiable
+        detail = f"NVIDIA driver branch {host.driver_branch or 'unknown'} → {target}."
+        if host.gpu_memory_mode is not None:
+            detail += f" Current GPU memory mode: {host.gpu_memory_mode}."
+        if target >= _FIRST_CDMM_BRANCH:
+            detail += " Review the coherent GPU memory mode before proceeding."
+        gates.append(
+            GateResult(
+                "G-BRANCH",
+                Severity.WARNING if authorized else Severity.CRITICAL,
+                not authorized,
+                changed,
+                detail,
+                "Review driver, GPU memory mode, and workload compatibility.",
+                "--allow-branch-change" if verifiable else None,
+            )
+        )
+    return tuple(gates), targets
+
+
+def _kernel_gate(
+    items: tuple[Classification, ...],
+    host: HostSummary,
+    profile: Profile,
+    targets: frozenset[int],
+    installed: Callable[[str], str | None],
+) -> GateResult | None:
+    kernel_versions = {
+        version for item in items if (version := kernel_version_of(item.update.name)) is not None
+    }
+    if len(targets) == 1 and host.driver_branch not in targets:
+        kernel_versions.add(host.running_kernel)
+    if not kernel_versions or (not profile.driver and host.driver_branch is None):
+        return None
+
+    branch = next(iter(targets)) if len(targets) == 1 else host.driver_branch
+    module_pattern = profile.driver.get("module_pkg_pattern")
+    if branch is None or not module_pattern:
+        return blocking_gate(
+            "G-KMOD",
+            tuple(sorted(kernel_versions)),
+            "The NVIDIA branch or matching precompiled module package could not be established.",
+            "Verify the detected profile and active driver before planning a kernel update.",
+        )
+
+    package_names = {item.update.name.split(":", 1)[0] for item in items}
+    missing: list[str] = []
+    for kernel in sorted(kernel_versions):
+        module = (
+            profile.fill(module_pattern, codename=host.codename, os_version=host.os_version or "")
+            .replace("{branch}", str(branch))
+            .replace("{kver}", kernel)
+        )
+        if module not in package_names and installed(module) is None:
+            missing.append(kernel)
+    if missing:
+        return blocking_gate(
+            "G-KMOD",
+            tuple(missing),
+            f"The listed kernels have no matching installed or planned NVIDIA {branch} module.",
+            "Wait for matching kernel modules and plan again before rebooting.",
+        )
+    return None
+
+
+def evaluate_batch(
+    items: tuple[Classification, ...],
+    host: HostSummary,
+    profile: Profile,
+    *,
+    includes_platform: bool,
+    allow_branch_change: bool,
+    installed: Callable[[str], str | None],
+) -> tuple[tuple[GateResult, ...], int | None]:
+    gpu_gates, targets = _gpu_gates(items, host, profile, allow_branch_change=allow_branch_change)
+    gates = list(gpu_gates)
+    if includes_platform:
+        if any(gate.gate_id == "G-BRANCH" and gate.blocking for gate in gpu_gates):
+            targets = frozenset()
+        if kernel_gate := _kernel_gate(items, host, profile, targets, installed):
+            gates.append(kernel_gate)
+        if host.vendor_track in (TrackState.AHEAD, TrackState.BEHIND, TrackState.TORN):
+            gates.append(
+                GateResult(
+                    "G-OFFTRACK",
+                    Severity.WARNING,
+                    False,
+                    tuple(item.update.name for item in items if item.tier is Tier.T0_PLATFORM),
+                    f"The system is {host.vendor_track.value} relative to the NVIDIA OTA track.",
+                    "Review the vendor track and available recovery kernel before proceeding.",
+                )
+            )
+    target_branch = None
+    if (
+        includes_platform
+        and allow_branch_change
+        and host.driver_branch is not None
+        and len(targets) == 1
+        and host.driver_branch not in targets
+        and not any(gate.blocking for gate in gates)
+    ):
+        target_branch = next(iter(targets))
+    return tuple(gates), target_branch

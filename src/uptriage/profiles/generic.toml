@@ -1,0 +1,100 @@
+# Generic Ubuntu systems. No GPU-specific T0 patterns (only kernel/bootloader),
+# empty T1. Always matches detection with the lowest priority.
+# {codename} placeholders are filled at runtime from os-release.
+
+[profile]
+id = "generic"
+name = "Generic Ubuntu system"
+device_class = "generic"
+min_score = 0
+
+[detect]
+signals = []
+
+[tiers.T0]
+binary_exclude = ["linux-libc-dev", "linux-tools-common", "linux-crashdump"]
+
+[[tiers.T0.rules]]
+rule_id = "TIER.T0.KERNEL_IMAGE"
+binary_globs = ["linux-image-*"]
+source_globs = ["linux-signed-*", "linux-meta-*"]
+
+[[tiers.T0.rules]]
+rule_id = "TIER.T0.KERNEL_MODULES"
+binary_globs = ["linux-modules-*", "linux-headers-*"]
+source_globs = ["linux-restricted-modules-*"]
+
+[[tiers.T0.rules]]
+rule_id = "TIER.T0.BOOTLOADER"
+binary_globs = ["grub-efi-*", "grub-common", "grub2-common", "shim-signed", "initramfs-tools*"]
+source_globs = ["grub2-signed", "shim-signed"]
+
+[tiers.T1]
+origin_labels = []
+sites = []
+vendor_source_owner_globs = []
+binary_globs = []
+
+[tiers.T2]
+origins = ["Ubuntu", "UbuntuESM", "UbuntuESMApps"]
+suite_suffixes = ["-security", "-apps-security", "-infra-security"]
+
+[tiers.T3]
+origins = ["Ubuntu", "UbuntuESM", "UbuntuESMApps"]
+suites = ["{codename}", "{codename}-updates", "{codename}-backports",
+          "{codename}-apps-updates", "{codename}-infra-updates"]
+flag_suites = { "{codename}-backports" = "backports" }
+
+[tiers.T5]
+ppa_sites = ["ppa.launchpadcontent.net", "ppa.launchpad.net", "snapshot.ppa.launchpadcontent.net"]
+proposed_suites = ["{codename}-proposed"]
+
+[[impacts]]
+impact = "REBOOT"
+rule_id = "IMPACT.REBOOT.KERNEL"
+globs = ["linux-image-*", "linux-modules-*"]
+
+[[impacts]]
+impact = "REBOOT"
+rule_id = "IMPACT.REBOOT.FIRMWARE_PKG"
+globs = ["linux-firmware*"]
+
+[[impacts]]
+impact = "REBOOT"
+rule_id = "IMPACT.REBOOT.CORE"
+globs = ["dbus", "dbus-daemon", "dbus-broker"]
+
+[[impacts]]
+impact = "CONTAINER_RESTART"
+rule_id = "IMPACT.CONTAINER"
+globs = ["docker-ce*", "containerd*", "runc"]
+
+[[impacts]]
+impact = "SESSION_RESTART"
+rule_id = "IMPACT.SESSION"
+globs = [
+  "gnome-shell*", "mutter*", "libmutter*", "gdm3", "xserver-xorg-core", "xwayland",
+  "pipewire*", "wireplumber", "mesa-*", "libgl1-mesa*", "libegl-mesa*", "libgbm*",
+  "libglx-mesa*",
+]
+only_when_not_headless = true
+
+[[impacts]]
+impact = "APP_RESTART"
+rule_id = "IMPACT.APP"
+globs = [
+  "google-chrome-*", "firefox", "brave-*", "windsurf", "cursor", "code", "devin-desktop",
+  "libwebkit2gtk-*", "libwebkitgtk-*", "libjavascriptcoregtk-*",
+]
+
+[[impacts]]
+impact = "PKG_MGMT_SELF"
+rule_id = "IMPACT.PKGMGMT"
+globs = ["apt", "apt-utils", "apt-transport-https", "libapt-pkg*", "dpkg", "python3-apt",
+         "debconf", "uptriage"]
+
+[[impacts]]
+impact = "SERVICE_RESTART"
+rule_id = "IMPACT.SERVICE.LIB"
+globs = ["libc6", "libssl3*", "openssl", "libsystemd0", "perl-base", "python3.*-minimal",
+         "systemd"]

@@ -1,0 +1,23 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.2.0]
+
+### Added
+
+- Project skeleton: CLI with `--version`, data model, error hierarchy [T0.2]
+- Safe subprocess runner with test-time state-change guard, package/version validation,
+  Debian version comparison, process lock [T0.3]
+- Read-only APT simulations, precise repository attribution, GB10 discovery and
+  versioned scan schema [M1]
+- Exact-version package planning, safety gates, preboot checks, transactions and
+  explicit application [M3, M5]
+- Textual interface opens by default. Use `--no-tui` for a command-line scan [M-TUI]
+- Bulk tier selection, security and routine update presets, and risk guidance in the TUI [M-TUI]
+- Explicit plan review, update counts, and progress through simulation and installation [M-TUI]

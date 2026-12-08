@@ -1,0 +1,85 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "uptriage"
+version = "0.2.0"
+description = "GPU-aware update triage for NVIDIA GB10 systems, with a Textual terminal interface"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+authors = [
+    { name = "uptriage maintainers" },
+]
+keywords = ["apt", "nvidia", "dgx-spark", "gb10", "updates", "ubuntu"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Environment :: Console",
+    "Intended Audience :: System Administrators",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "System :: Systems Administration",
+    "Topic :: System :: Installation/Setup",
+]
+# Runtime dependencies: NONE beyond the standard library and the
+# distribution-provided python3-apt system package (ADR-003).
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/rcnsnr/uptriage"
+Issues = "https://github.com/rcnsnr/uptriage/issues"
+
+[project.optional-dependencies]
+tui = ["textual==8.2.8"]
+dev = [
+    "pytest==8.3.5",
+    "pytest-cov==6.1.1",
+    "ruff==0.11.13",
+    "mypy==1.15.0",
+    "jsonschema==4.23.0",
+]
+
+[project.scripts]
+uptriage = "uptriage.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+uptriage = ["profiles/*.toml", "report/schema/*.json"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF", "PL"]
+ignore = [
+    "PLR0913",  # too many arguments: dataclass-heavy codebase by design
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "PLR2004"]  # asserts and literals are fine in tests
+# Parser and backend modules are branch-heavy by nature (protocol parsing);
+# complexity caps are relaxed there but stay strict elsewhere.
+"src/uptriage/backends/**" = ["PLR0911", "PLR0912", "PLR0915", "PLW2901", "SIM105"]
+"src/uptriage/policy/**" = ["PLR0911", "PLR0912"]
+
+[tool.mypy]
+strict = true
+mypy_path = "src"
+packages = ["uptriage"]
+
+[[tool.mypy.overrides]]
+module = ["apt", "apt_pkg"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "sandbox: requires container sandbox (UPTRIAGE_TEST_SANDBOX=1)",
+]
+addopts = "-q"

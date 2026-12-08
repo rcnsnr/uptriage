@@ -1,0 +1,17 @@
+[[command]]
+argv = ["/usr/bin/uname", "-r"]
+returncode = 0
+timed_out = false
+stdout = "uname-r.txt"
+
+[[command]]
+argv = ["/usr/bin/systemctl", "get-default"]
+returncode = 0
+timed_out = false
+stdout = "systemctl-get-default.txt"
+
+[[command]]
+argv = ["/usr/bin/systemctl", "is-active", "dgx-dashboard-admin.service"]
+returncode = 0
+timed_out = false
+stdout = "systemctl-dashboard-active.txt"

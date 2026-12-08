@@ -1,0 +1,122 @@
+name: Debian package
+
+on:
+  pull_request:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check release tag and source
+        if: github.ref_type == 'tag'
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          if [[ "$GITHUB_REF_PROTECTED" != true || "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "The release tag must be protected and match the package version." >&2
+            exit 1
+          fi
+          git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEFAULT_BRANCH"
+      - name: Fetch verified wheel files
+        run: |
+          python3 -m pip --isolated download --index-url https://pypi.org/simple \
+            --only-binary=:all: --require-hashes --dest "$RUNNER_TEMP/uptriage-wheels" \
+            -r packaging/requirements-tui.lock
+      - name: Build Debian package offline
+        env:
+          RELEASE_MAINTAINER: ${{ github.ref_type == 'tag' && secrets.UPTRIAGE_MAINTAINER_EMAIL || '' }}
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            if [[ -z "$RELEASE_MAINTAINER" || "${RELEASE_MAINTAINER,,}" == *.invalid ]]; then
+              echo "Set the UPTRIAGE_MAINTAINER_EMAIL Actions secret to the public project contact." >&2
+              exit 1
+            fi
+            UPTRIAGE_MAINTAINER_EMAIL=$RELEASE_MAINTAINER
+          else
+            UPTRIAGE_MAINTAINER_EMAIL=maintainer@example.invalid
+          fi
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          export SOURCE_DATE_EPOCH UPTRIAGE_MAINTAINER_EMAIL
+          python3 packaging/build_deb.py --wheelhouse "$RUNNER_TEMP/uptriage-wheels" --output-dir dist
+          cp packaging/requirements-tui.lock dist/
+          cd dist
+          sha256sum uptriage_*_all.deb requirements-tui.lock > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: uptriage-debian
+          path: dist/
+          if-no-files-found: error
+
+  smoke:
+    name: Package smoke (${{ matrix.architecture }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-24.04, architecture: amd64}
+          - {runner: ubuntu-24.04-arm, architecture: arm64}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          path: dist
+      - name: Install and test in a disposable Ubuntu container
+        env:
+          TEST_ARCHITECTURE: ${{ matrix.architecture }}
+        run: bash packaging/smoke_deb.sh dist "$TEST_ARCHITECTURE"
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.ref_protected
+    needs: [build, smoke]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      attestations: write
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          path: dist
+      - name: Check release assets
+        working-directory: dist
+        run: sha256sum --check --strict SHA256SUMS
+      - name: Attest tested release assets
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            dist/uptriage_*_all.deb
+            dist/SHA256SUMS
+            dist/requirements-tui.lock
+      - name: Create draft release for maintainer review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --draft --generate-notes --title "uptriage $GITHUB_REF_NAME" \
+            "dist/uptriage_${GITHUB_REF_NAME#v}_all.deb" dist/SHA256SUMS dist/requirements-tui.lock

@@ -1,0 +1,4 @@
+[capture]
+source = "synthetic"
+date = "2026-11-27"
+notes = "Filesystem fixture reconstructed from the sanitized GX10 capture and plan 01 section 4."

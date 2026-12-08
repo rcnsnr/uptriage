@@ -1,0 +1,187 @@
+# NVIDIA GB10 systems running NVIDIA DGX OS (primary profile).
+# Patterns verified against the reference system (plan 01 sections 1, 8).
+# {codename} and {os_version} placeholders are filled at runtime from os-release.
+
+[profile]
+id = "gb10-dgxos"
+name = "NVIDIA GB10 systems running NVIDIA DGX OS"
+device_class = "gb10"
+min_score = 4
+
+# Detection: signal scores are summed; required=true signals eliminate the
+# profile when absent.
+[detect]
+signals = [
+  { kind = "arch",        equals = "arm64",                       score = 1, required = true },
+  { kind = "gpu_name",    equals = "NVIDIA GB10",                 score = 3 },
+  { kind = "dgx_release", key = "DGX_NAME", equals = "DGX Spark", score = 2, required = true },
+  { kind = "dmi",         field = "product_family", contains = "DGX Spark", score = 1 },
+]
+
+[driver]
+primary_source = "ubuntu-restricted"
+module_dir_pattern = "nvidia-{branch}-open"
+module_meta_pattern = "linux-modules-nvidia-{branch}-open-nvidia-hwe-{os_version}"
+module_pkg_pattern = "linux-modules-nvidia-{branch}-open-{kver}"
+# Loosely coupled helpers exempt from branch checks (plan 01 D-1):
+branch_check_exclude = ["nvidia-modprobe", "nvidia-settings", "libxnvctrl0", "nvidia-xconfig"]
+branch_version_globs = [
+  "nvidia-open", "nvidia-driver-open", "libnvidia-compute", "nvidia-dkms-open",
+  "nvidia-kernel-source-open", "cuda-drivers", "cuda-drivers-fabricmanager",
+]
+cuda_repo_label = "NVIDIA CUDA"
+branch_name_regexes = [
+  '^(?:lib)?nvidia-[a-z0-9-]*?-(\d{3})(?:-server)?(?:-open)?(?:[:-]|$)',
+  '^linux-modules-nvidia-(\d{3})(?:-server)?(?:-open)?-',
+  '^xserver-xorg-video-nvidia-(\d{3})(?:-server)?$',
+]
+
+[vendor_ota]
+metadata_dir = "/opt/nvidia/spark-ota-check/metadata"
+recipe_glob = "spark-ota-*.json"
+torn_threshold_pct = 70
+
+[dashboard]
+admin_unit = "dgx-dashboard-admin.service"
+admin_exe = "/opt/nvidia/dgx-dashboard/dashboard-admin"
+
+[tiers.T0]
+binary_exclude = [
+  "libnvidia-container*",   # T1: container toolkit libraries
+  "linux-firmware*",        # T1/T2/T3 depending on origin; impact REBOOT
+  "linux-libc-dev", "linux-tools-common", "linux-crashdump",
+]
+
+[[tiers.T0.rules]]
+rule_id = "TIER.T0.KERNEL_IMAGE"
+binary_globs = ["linux-image-*"]
+source_globs = ["linux-signed-nvidia-*", "linux-meta-nvidia-*"]
+
+[[tiers.T0.rules]]
+rule_id = "TIER.T0.GPU_KERNEL_MODULE"
+binary_globs = ["linux-modules-nvidia-*"]
+source_globs = ["linux-restricted-modules-nvidia-*", "linux-restricted-signatures-nvidia-*"]
+
+[[tiers.T0.rules]]
+rule_id = "TIER.T0.KERNEL_MODULES"
+binary_globs = [
+  "linux-modules-*", "linux-headers-*-nvidia*", "linux-nvidia*",
+  "linux-tools-*-nvidia*", "linux-*-nvidia-hwe-*",
+]
+source_globs = ["linux-nvidia-*"]
+
+[[tiers.T0.rules]]
+rule_id = "TIER.T0.GPU_DRIVER"
+binary_globs = [
+  "nvidia-driver-*", "nvidia-kernel-*", "nvidia-dkms-*", "nvidia-utils-*",
+  "nvidia-compute-utils-*", "nvidia-firmware-*", "libnvidia-*", "xserver-xorg-video-nvidia-*",
+  "nvidia-open", "nvidia-open-*", "cuda-drivers*", "nvidia-driver-pinning-*",
+]
+source_globs = ["nvidia-graphics-drivers-*", "nvidia-kmod-open", "nvidia-open"]
+
+[[tiers.T0.rules]]
+rule_id = "TIER.T0.BOOTLOADER"
+binary_globs = ["grub-efi-arm64*", "grub-common", "grub2-common", "shim-signed", "initramfs-tools*"]
+source_globs = ["grub2-signed", "shim-signed"]
+
+# Only added to T0 when policy.cluster = true; otherwise informational `fabric` flag.
+[tiers.T0_cluster]
+binary_globs = [
+  "rdma-core", "ibverbs-*", "libibverbs*", "librdmacm*", "libibumad*", "libibmad*",
+  "mlnx-*", "nvidia-mlnx-*", "mstflint", "ucx-*", "libucx*", "perftest", "srptools",
+  "rdmacm-utils", "infiniband-diags", "libnccl*",
+]
+
+[tiers.T1]
+origin_labels = [
+  "Base OS Repository", "Base OS Updates Repository", "NVIDIA Spark Updates Repository",
+  "NVIDIA CUDA", "NVIDIA HPC SDK",
+]
+sites = [
+  "repo.download.nvidia.com", "developer.download.nvidia.com", "nvidia.github.io",
+  "workbench.download.nvidia.com",
+]
+# A repo whose .sources file is owned (dpkg -S) by one of these is a vendor repo/PPA:
+vendor_source_owner_globs = ["nvidia-*", "nv-*", "dgx-*", "cuda-*", "hpc-sdk-repo", "ai-workbench-*"]
+binary_globs = [
+  "dgx-*", "nvidia-spark-*", "nvidia-dgx-*", "nvidia-container-*", "libnvidia-container*",
+  "nvidia-modprobe", "nvidia-settings", "libxnvctrl0", "nvidia-persistenced",
+  "nvidia-redfish-config", "nv-*", "cuda-*", "nsight-*",
+]
+
+[tiers.T2]
+origins = ["Ubuntu", "UbuntuESM", "UbuntuESMApps"]
+suite_suffixes = ["-security", "-apps-security", "-infra-security"]
+
+[tiers.T3]
+origins = ["Ubuntu", "UbuntuESM", "UbuntuESMApps"]
+suites = ["{codename}", "{codename}-updates", "{codename}-backports",
+          "{codename}-apps-updates", "{codename}-infra-updates"]
+flag_suites = { "{codename}-backports" = "backports" }
+
+[tiers.T5]
+ppa_sites = ["ppa.launchpadcontent.net", "ppa.launchpad.net", "snapshot.ppa.launchpadcontent.net"]
+proposed_suites = ["{codename}-proposed"]
+
+# Impact rules (plan 04 section 6). First match wins per package; evaluated in order.
+[[impacts]]
+impact = "REBOOT"
+rule_id = "IMPACT.REBOOT.KERNEL"
+globs = ["linux-image-*", "linux-modules-*"]
+
+[[impacts]]
+impact = "REBOOT"
+rule_id = "IMPACT.REBOOT.FIRMWARE_PKG"
+globs = ["linux-firmware*", "nvidia-firmware-*"]
+
+[[impacts]]
+impact = "REBOOT"
+rule_id = "IMPACT.REBOOT.CORE"
+globs = ["dbus", "dbus-daemon", "dbus-broker"]
+
+[[impacts]]
+impact = "GPU_USERSPACE_MISMATCH"
+rule_id = "IMPACT.GPU.USERSPACE"
+globs = ["libnvidia-*", "nvidia-utils-*", "nvidia-compute-utils-*", "nvidia-kernel-common-*"]
+exclude_globs = ["libnvidia-container*"]
+note = "Loaded kernel module and userspace versions mismatch until reboot; NVML reports 'Driver/library version mismatch'."
+
+[[impacts]]
+impact = "CONTAINER_RESTART"
+rule_id = "IMPACT.CONTAINER"
+globs = ["docker-ce*", "containerd*", "runc", "nvidia-container-*", "libnvidia-container*"]
+
+[[impacts]]
+impact = "SESSION_RESTART"
+rule_id = "IMPACT.SESSION"
+globs = [
+  "gnome-shell*", "mutter*", "libmutter*", "gdm3", "xserver-xorg-core", "xwayland",
+  "pipewire*", "wireplumber", "mesa-*", "libgl1-mesa*", "libegl-mesa*", "libgbm*",
+  "libglx-mesa*",
+]
+only_when_not_headless = true
+
+[[impacts]]
+impact = "APP_RESTART"
+rule_id = "IMPACT.APP"
+globs = [
+  "google-chrome-*", "firefox", "brave-*", "windsurf", "cursor", "code", "devin-desktop",
+  "libwebkit2gtk-*", "libwebkitgtk-*", "libjavascriptcoregtk-*",
+]
+
+[[impacts]]
+impact = "PKG_MGMT_SELF"
+rule_id = "IMPACT.PKGMGMT"
+globs = ["apt", "apt-utils", "apt-transport-https", "libapt-pkg*", "dpkg", "python3-apt",
+         "debconf", "uptriage"]
+
+[[impacts]]
+impact = "DASHBOARD_SELF"
+rule_id = "IMPACT.DASHBOARD"
+globs = ["dgx-dashboard*", "nvidia-spark-ota-check"]
+
+[[impacts]]
+impact = "SERVICE_RESTART"
+rule_id = "IMPACT.SERVICE.LIB"
+globs = ["libc6", "libssl3*", "openssl", "libsystemd0", "perl-base", "python3.*-minimal",
+         "systemd"]

@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install python3-apt (system package)
+        run: sudo apt-get update && sudo apt-get install -y python3-apt python3-venv
+      - name: Create venv with system site packages
+        run: /usr/bin/python3 -m venv --system-site-packages .venv
+      - name: Install project (editable, dev and TUI extras)
+        run: .venv/bin/python -m pip install -e ".[dev,tui]"
+      - name: Verify system APT bindings
+        run: .venv/bin/python -c 'import apt, apt_pkg'
+      - name: Check fixture sanitization
+        run: .venv/bin/python tools/sanitize.py --check tests/fixtures
+      - name: ruff (lint)
+        run: .venv/bin/ruff check .
+      - name: ruff (format)
+        run: .venv/bin/ruff format --check .
+      - name: mypy
+        run: .venv/bin/mypy
+      - name: pytest (host-safe tests, no sandbox)
+        run: .venv/bin/python -m pytest --cov=uptriage --cov-report=term-missing -m 'not sandbox'
+
+  sandbox:
+    name: apply sandbox (${{ matrix.os }}, Ubuntu ${{ matrix.ubuntu-release }})
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.informational }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, ubuntu-release: "24.04", informational: false}
+          - {os: ubuntu-24.04-arm, ubuntu-release: "24.04", informational: false}
+          - {os: ubuntu-24.04-arm, ubuntu-release: "26.04", informational: true}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build disposable Ubuntu test image
+        env:
+          UBUNTU_TEST_RELEASE: ${{ matrix.ubuntu-release }}
+        run: docker build --build-arg "UBUNTU_RELEASE=$UBUNTU_TEST_RELEASE" --tag uptriage-sandbox:ci tests/sandbox
+      - name: Test real APT transactions with local repositories
+        run: |
+          docker run --rm --network none \
+            --env UPTRIAGE_TEST_SANDBOX=1 \
+            --mount "type=bind,src=$PWD,dst=/src,readonly" \
+            --tmpfs /work:exec,mode=755 \
+            uptriage-sandbox:ci /usr/bin/python3 -m pytest -p no:cacheprovider -m sandbox tests/integration
+
+  successor-os:
+    name: successor-os (ubuntu:26.04, informational)
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    container:
+      image: ubuntu:26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install python + python3-apt
+        run: |
+          apt-get update
+          apt-get install -y python3 python3-apt python3-venv python3-pip
+      - name: Create venv with system site packages
+        run: /usr/bin/python3 -m venv --system-site-packages .venv
+      - name: Install project (editable, dev extras)
+        run: .venv/bin/python -m pip install -e ".[dev]"
+      - name: Verify system APT bindings
+        run: .venv/bin/python -c 'import apt, apt_pkg'
+      - name: Check fixture sanitization
+        run: .venv/bin/python tools/sanitize.py --check tests/fixtures
+      - name: pytest
+        run: .venv/bin/python -m pytest -m 'not sandbox'

@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "uptriage scan report v1",
+  "type": "object",
+  "required": ["schema", "tool_version", "generated_at", "host", "summary", "updates", "gates", "findings", "planes"],
+  "properties": {
+    "schema": {"const": "uptriage.report/v1"},
+    "tool_version": {"type": "string", "minLength": 1},
+    "generated_at": {"type": "string", "format": "date-time"},
+    "host": {"$ref": "#/$defs/host"},
+    "summary": {"$ref": "#/$defs/summary"},
+    "updates": {"type": "array", "items": {"$ref": "#/$defs/update"}},
+    "gates": {"type": "array", "items": {"$ref": "#/$defs/gate"}},
+    "findings": {"type": "array", "items": {"$ref": "#/$defs/finding"}},
+    "planes": {"type": "object", "additionalProperties": {"type": "string"}},
+    "simulation_notes": {"$ref": "#/$defs/strings"}
+  },
+  "$defs": {
+    "strings": {"type": "array", "items": {"type": "string"}},
+    "nullableString": {"type": ["string", "null"]},
+    "nullableBool": {"type": ["boolean", "null"]},
+    "nonnegativeInteger": {"type": "integer", "minimum": 0},
+    "tier": {"enum": ["T0_PLATFORM", "T1_VENDOR", "T2_SECURITY", "T3_UPDATES", "T4_THIRD_PARTY", "T5_PPA", "FW"]},
+    "severity": {"enum": ["INFO", "WARNING", "CRITICAL"]},
+    "host": {
+      "type": "object",
+      "required": ["profile_id", "device_class", "os", "codename", "running_kernel", "vendor_track", "headless", "dashboard_present", "dashboard_active"],
+      "properties": {
+        "profile_id": {"type": "string"},
+        "device_class": {"type": "string"},
+        "os": {"type": "string"},
+        "codename": {"type": "string"},
+        "vendor": {"$ref": "#/$defs/nullableString"},
+        "product": {"$ref": "#/$defs/nullableString"},
+        "dgx_os_version": {"$ref": "#/$defs/nullableString"},
+        "running_kernel": {"type": "string"},
+        "driver_version": {"$ref": "#/$defs/nullableString"},
+        "driver_branch": {"type": ["integer", "null"], "minimum": 0},
+        "driver_flavor": {"$ref": "#/$defs/nullableString"},
+        "driver_source": {"type": "string"},
+        "gpu_memory_mode": {"$ref": "#/$defs/nullableString"},
+        "vendor_track": {"enum": ["ON_TRACK", "AHEAD", "BEHIND", "TORN", "UNKNOWN", "NOT_APPLICABLE"]},
+        "vendor_track_detail": {"$ref": "#/$defs/nullableString"},
+        "headless": {"$ref": "#/$defs/nullableBool"},
+        "dashboard_present": {"$ref": "#/$defs/nullableBool"},
+        "dashboard_active": {"$ref": "#/$defs/nullableBool"}
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": ["total", "by_tier", "status_flags", "reboot_required"],
+      "properties": {
+        "total": {"$ref": "#/$defs/nonnegativeInteger"},
+        "by_tier": {
+          "type": "object",
+          "required": ["T0_PLATFORM", "T1_VENDOR", "T2_SECURITY", "T3_UPDATES", "T4_THIRD_PARTY", "T5_PPA", "FW"],
+          "additionalProperties": {"$ref": "#/$defs/nonnegativeInteger"}
+        },
+        "status_flags": {"$ref": "#/$defs/strings"},
+        "reboot_required": {"type": "boolean"}
+      }
+    },
+    "update": {
+      "type": "object",
+      "required": ["plane", "name", "candidate_version", "action", "tier", "rule_id", "reasons", "flags", "impacts", "origins"],
+      "properties": {
+        "plane": {"enum": ["apt", "snap", "flatpak", "fwupd"]},
+        "name": {"type": "string", "minLength": 1},
+        "arch": {"$ref": "#/$defs/nullableString"},
+        "installed_version": {"$ref": "#/$defs/nullableString"},
+        "candidate_version": {"type": "string"},
+        "action": {"enum": ["UPGRADE", "NEW_INSTALL", "REMOVE", "DOWNGRADE", "KEPT_BACK", "PHASED_DEFERRED", "HELD"]},
+        "tier": {"$ref": "#/$defs/tier"},
+        "rule_id": {"type": "string", "minLength": 1},
+        "flags": {"$ref": "#/$defs/strings"},
+        "impacts": {"$ref": "#/$defs/strings"},
+        "reasons": {"$ref": "#/$defs/strings"},
+        "origins": {"type": "array", "items": {"$ref": "#/$defs/origin"}}
+      }
+    },
+    "origin": {
+      "type": "object",
+      "required": ["origin", "label", "suite", "codename", "component", "site", "trusted", "priority"],
+      "properties": {
+        "origin": {"$ref": "#/$defs/nullableString"},
+        "label": {"$ref": "#/$defs/nullableString"},
+        "suite": {"$ref": "#/$defs/nullableString"},
+        "codename": {"$ref": "#/$defs/nullableString"},
+        "component": {"$ref": "#/$defs/nullableString"},
+        "site": {"$ref": "#/$defs/nullableString"},
+        "trusted": {"type": "boolean"},
+        "priority": {"type": "integer"},
+        "version_priority": {"type": ["integer", "null"]},
+        "source_file": {"$ref": "#/$defs/nullableString"},
+        "source_file_owner": {"$ref": "#/$defs/nullableString"}
+      }
+    },
+    "gate": {
+      "type": "object",
+      "required": ["gate_id", "severity", "blocking", "subjects", "reason"],
+      "properties": {
+        "gate_id": {"type": "string"},
+        "severity": {"$ref": "#/$defs/severity"},
+        "blocking": {"type": "boolean"},
+        "subjects": {"$ref": "#/$defs/strings"},
+        "reason": {"type": "string"}
+      }
+    },
+    "finding": {
+      "type": "object",
+      "required": ["finding_id", "severity", "title", "evidence", "recommendation", "doc_url", "fixable"],
+      "properties": {
+        "finding_id": {"type": "string"},
+        "severity": {"$ref": "#/$defs/severity"},
+        "title": {"type": "string"},
+        "evidence": {"$ref": "#/$defs/strings"},
+        "recommendation": {"type": "string"},
+        "doc_url": {"type": "string"},
+        "fixable": {"type": "boolean"}
+      }
+    }
+  }
+}
