@@ -1,0 +1,49 @@
+name: Hardware feedback
+description: Report how a read-only uptriage scan ran on your GB10 system.
+title: "[Hardware] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Run `uptriage --no-tui` after installing, or `./bin/uptriage --no-tui`
+        from a source checkout. Share the outcome in your own words.
+
+        Issues are public. Remove serial numbers, GPU UUIDs, MAC and IP
+        addresses, hostnames, usernames, personal paths, and private repository
+        URLs from any excerpts. Avoid posting raw logs or full scan reports.
+  - type: input
+    id: device-model
+    attributes:
+      label: Device model
+      placeholder: NVIDIA DGX Spark Founders Edition
+    validations:
+      required: true
+  - type: input
+    id: os-release
+    attributes:
+      label: OS and release
+      placeholder: Ubuntu 24.04 or DGX OS with its version
+    validations:
+      required: true
+  - type: input
+    id: uptriage-version
+    attributes:
+      label: Uptriage version
+      placeholder: v0.2.1
+    validations:
+      required: true
+  - type: dropdown
+    id: scan-result
+    attributes:
+      label: Read-only scan result
+      options:
+        - Completed
+        - Completed with warnings
+        - Failed
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Additional details
+      description: Summarize any warnings or errors. Include only redacted excerpts.

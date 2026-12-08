@@ -91,9 +91,12 @@ Ubuntu 24.04-based DGX OS reference device.
 
 ## Install a release
 
-For a published release, download `uptriage_0.2.1_all.deb`,
-`requirements-tui.lock`, and `SHA256SUMS` into the same directory. Verify the
-package and its checksum manifest.
+Download the [v0.2.1 pre-release `.deb`][v021-deb]. Download
+`requirements-tui.lock` and `SHA256SUMS` from the [v0.2.1 release page][v021-release]
+into the same directory. Verify the package and its checksum manifest.
+
+[v021-deb]: https://github.com/rcnsnr/uptriage/releases/download/v0.2.1/uptriage_0.2.1_all.deb
+[v021-release]: https://github.com/rcnsnr/uptriage/releases/tag/v0.2.1
 
 ```bash
 gh attestation verify uptriage_0.2.1_all.deb \
@@ -180,6 +183,12 @@ sandbox before relying on it for workloads.
 | ASUS Ascent GX10 | Verified (reference device) |
 | NVIDIA DGX Spark Founders Edition | Expected to work — verification wanted |
 | Other GB10 OEM systems | Expected to work — verification wanted |
+
+Running uptriage on a GB10 system? [Report your hardware and read-only scan
+result][hardware-feedback]. Share your device model, OS release, and uptriage
+version. Summarize the result and remove identifying details from excerpts.
+
+[hardware-feedback]: https://github.com/rcnsnr/uptriage/issues/new?template=hardware-feedback.yml
 
 See [the design documents](docs/plan/) for the full design documents, currently
 in Turkish. Future English versions will be canonical, with Turkish translations
