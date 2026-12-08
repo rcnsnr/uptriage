@@ -97,9 +97,12 @@ referans cihazında yapılıyor.
 
 ## Sürüm paketini kurma
 
-Sürüm yayımlandığında `uptriage_0.2.1_all.deb`, `requirements-tui.lock` ve
-`SHA256SUMS` dosyalarını aynı dizine indirin. Paketi ve sağlama toplamı
-listesini doğrulayın.
+[v0.2.1 ön sürümünün `.deb` paketini][v021-deb] indirin. `requirements-tui.lock`
+ve `SHA256SUMS` dosyalarını [v0.2.1 sürüm sayfasından][v021-release] aynı dizine
+indirin. Paketi ve sağlama toplamı listesini doğrulayın.
+
+[v021-deb]: https://github.com/rcnsnr/uptriage/releases/download/v0.2.1/uptriage_0.2.1_all.deb
+[v021-release]: https://github.com/rcnsnr/uptriage/releases/tag/v0.2.1
 
 ```bash
 gh attestation verify uptriage_0.2.1_all.deb \
@@ -189,6 +192,13 @@ kullanmadan önce paket kurulumunu Docker test ortamında sınayın.
 | ASUS Ascent GX10 | Doğrulandı (referans cihaz) |
 | NVIDIA DGX Spark Founders Edition | Donanım doğrulaması bekleniyor |
 | Diğer üreticilerin GB10 sistemleri | Donanım doğrulaması bekleniyor |
+
+Uptriage’ı bir GB10 sisteminde denediyseniz [donanımınızı ve salt okunur tarama
+sonucunu bildirin][hardware-feedback]. Cihaz modelini, işletim sistemi sürümünü
+ve uptriage sürümünü paylaşın. Sonucu özetleyin ve alıntılardan kimlik bilgilerini
+çıkarın.
+
+[hardware-feedback]: https://github.com/rcnsnr/uptriage/issues/new?template=hardware-feedback.yml
 
 [Tasarım belgelerinin](docs/plan/) tamamı şu anda Türkçe olarak
 yayımlanmaktadır. İleride İngilizce belgeler esas alınacak ve Türkçe çeviriler
