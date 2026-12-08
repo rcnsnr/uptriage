@@ -13,12 +13,12 @@ from uptriage.util.validate import package_version_pair
 
 SimAction = Literal["UPGRADE", "NEW_INSTALL", "REMOVE", "DOWNGRADE"]
 
-# Inst libperl5.38t64 [old] (new Ubuntu:24.04/noble-security [arm64]) [perl:arm64 ]
+# APT may append multiple bracketed dependency groups after the candidate.
 _INST_RE = re.compile(
     r"^Inst (?P<pkg>\S+?)"
     r"(?: \[(?P<old>[^\]]+)\])?"
     r" \((?P<new>[^\s()]+)(?P<origins>[^)]*)\)"
-    r"(?: \[(?P<extra>[^\]]*)\])?\s*$"
+    r"(?: \[[^\[\]\r\n]*\])*\s*$"
 )
 _REMV_RE = re.compile(r"^(?:Remv|Purg) (?P<pkg>\S+?)(?: \[(?P<ver>[^\]]+)\])?(?: \[[^\]]*\])?\s*$")
 _ARCH_RE = re.compile(r"\[(?P<arch>[a-z0-9-]+)\]\s*$")

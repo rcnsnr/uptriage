@@ -47,3 +47,33 @@ def test_empty_simulation() -> None:
     result = parse_simulation("", "", 0)
     assert result.exit_code == 0
     assert not result.entries
+
+
+def test_simulation_parses_multiple_dependency_annotations_after_install() -> None:
+    # Preserve the GX10 record structure with synthetic packages and versions.
+    result = parse_simulation(
+        "Inst example-first [1.0] (1.1 Test:noble [arm64])"
+        " [example-a:arm64 example-b:arm64 example-c:arm64] [example-d:arm64 ]\n"
+        "Inst example-second [2.0] (2.1 Test:noble [arm64])"
+        " [example-a:arm64 example-b:arm64 example-c:arm64]"
+        " [example-e:arm64 example-f:arm64 example-g:arm64] [example-d:arm64 ]\n",
+        "",
+        0,
+    )
+
+    assert not result.unparsed_lines
+    assert [
+        (entry.name, entry.action, entry.old_version, entry.new_version, entry.arch)
+        for entry in result.entries
+    ] == [
+        ("example-first", "UPGRADE", "1.0", "1.1", "arm64"),
+        ("example-second", "UPGRADE", "2.0", "2.1", "arm64"),
+    ]
+
+
+def test_simulation_keeps_incomplete_dependency_annotation_unparsed() -> None:
+    line = "Inst example [1.0] (1.1 Test:noble [arm64]) [example-a:arm64] [incomplete"
+    result = parse_simulation(line, "", 0)
+
+    assert result.unparsed_lines == (line,)
+    assert not result.entries

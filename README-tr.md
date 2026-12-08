@@ -6,7 +6,7 @@
 veya Ubuntu çalıştıran NVIDIA DGX Spark Founders Edition, ASUS Ascent GX10 ve diğer
 üreticilerin GB10 modellerine yöneliktir.
 
-**0.2.0 ön alfa** sürümü APT taramasını, salt okunur planlamayı ve açık onayla kurulumu
+**0.2.1 ön alfa** sürümü APT taramasını, salt okunur planlamayı ve açık onayla kurulumu
 destekler. İlk 0.1 tasarımı salt okunur taramayı kapsıyordu.
 
 ## uptriage neden var?
@@ -59,15 +59,15 @@ denendi. GB10 donanım doğrulaması, Ubuntu 24.04 tabanlı DGX OS referans ciha
 
 ## Sürüm paketini kurma
 
-Sürüm yayımlandığında `uptriage_0.2.0_all.deb`, `requirements-tui.lock` ve `SHA256SUMS`
+Sürüm yayımlandığında `uptriage_0.2.1_all.deb`, `requirements-tui.lock` ve `SHA256SUMS`
 dosyalarını aynı dizine indirin. Paketi ve sağlama toplamı listesini doğrulayın.
 
 ```bash
-gh attestation verify uptriage_0.2.0_all.deb \
-  --repo rcnsnr/uptriage --source-ref refs/tags/v0.2.0 \
+gh attestation verify uptriage_0.2.1_all.deb \
+  --repo rcnsnr/uptriage --source-ref refs/tags/v0.2.1 \
   --signer-workflow rcnsnr/uptriage/.github/workflows/release.yml &&
   gh attestation verify SHA256SUMS \
-    --repo rcnsnr/uptriage --source-ref refs/tags/v0.2.0 \
+    --repo rcnsnr/uptriage --source-ref refs/tags/v0.2.1 \
     --signer-workflow rcnsnr/uptriage/.github/workflows/release.yml &&
   sha256sum --check SHA256SUMS
 ```
@@ -76,7 +76,7 @@ Doğrulamadan sonra yerel paketi kurun. Paket TUI’yi içerir ve dağıtımın 
 `python3-apt` paketlerini kullanır.
 
 ```bash
-sudo apt install ./uptriage_0.2.0_all.deb
+sudo apt install ./uptriage_0.2.1_all.deb
 uptriage --version
 ```
 
