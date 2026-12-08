@@ -20,7 +20,7 @@ paket verileri kullanıldı.
 
 ## Hızlı başlangıç
 
-Ubuntu 24.04 veya DGX OS üzerinde **0.2.1 ön alfa** kodunu denemek için Python
+Ubuntu 24.04 veya DGX OS üzerinde **v0.2.1** kodunu denemek için Python
 3.12+ ve sistem `python3-apt` paketi gerekir. Bu tarama yerel APT dizinlerini
 okur ve root yetkisi gerektirmez.
 
@@ -97,7 +97,7 @@ referans cihazında yapılıyor.
 
 ## Sürüm paketini kurma
 
-[v0.2.1 ön sürümünün `.deb` paketini][v021-deb] indirin. `requirements-tui.lock`
+[v0.2.1 `.deb` paketini][v021-deb] indirin. `requirements-tui.lock`
 ve `SHA256SUMS` dosyalarını [v0.2.1 sürüm sayfasından][v021-release] aynı dizine
 indirin. Paketi ve sağlama toplamı listesini doğrulayın.
 
