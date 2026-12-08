@@ -19,7 +19,7 @@ in the TUI. Both screenshots use synthetic package data.
 
 ## Quick start
 
-Try **0.2.1 pre-alpha** on Ubuntu 24.04 or DGX OS with Python 3.12+ and system
+Try **v0.2.1** on Ubuntu 24.04 or DGX OS with Python 3.12+ and system
 `python3-apt`. This scan reads the local APT indexes and needs no root
 privileges.
 
@@ -91,7 +91,7 @@ Ubuntu 24.04-based DGX OS reference device.
 
 ## Install a release
 
-Download the [v0.2.1 pre-release `.deb`][v021-deb]. Download
+Download the [v0.2.1 `.deb`][v021-deb]. Download
 `requirements-tui.lock` and `SHA256SUMS` from the [v0.2.1 release page][v021-release]
 into the same directory. Verify the package and its checksum manifest.
 
