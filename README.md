@@ -5,7 +5,7 @@
 **GPU-aware update triage for NVIDIA GB10 systems** running NVIDIA DGX OS or Ubuntu,
 including the NVIDIA DGX Spark Founders Edition, ASUS Ascent GX10 and other OEM models.
 
-**0.2.0 pre-alpha** supports APT discovery, read-only planning and explicitly approved
+**0.2.1 pre-alpha** supports APT discovery, read-only planning and explicitly approved
 installation. The original 0.1 design covered read-only discovery.
 
 ## Why uptriage exists
@@ -53,15 +53,15 @@ GB10 hardware validation uses the Ubuntu 24.04-based DGX OS reference device.
 
 ## Install a release
 
-For a published release, download `uptriage_0.2.0_all.deb`, `requirements-tui.lock`,
+For a published release, download `uptriage_0.2.1_all.deb`, `requirements-tui.lock`,
 and `SHA256SUMS` into the same directory. Verify the package and its checksum manifest.
 
 ```bash
-gh attestation verify uptriage_0.2.0_all.deb \
-  --repo rcnsnr/uptriage --source-ref refs/tags/v0.2.0 \
+gh attestation verify uptriage_0.2.1_all.deb \
+  --repo rcnsnr/uptriage --source-ref refs/tags/v0.2.1 \
   --signer-workflow rcnsnr/uptriage/.github/workflows/release.yml &&
   gh attestation verify SHA256SUMS \
-    --repo rcnsnr/uptriage --source-ref refs/tags/v0.2.0 \
+    --repo rcnsnr/uptriage --source-ref refs/tags/v0.2.1 \
     --signer-workflow rcnsnr/uptriage/.github/workflows/release.yml &&
   sha256sum --check SHA256SUMS
 ```
@@ -70,7 +70,7 @@ After verification, install the local package. It includes the TUI and uses the
 distribution's Python and `python3-apt`.
 
 ```bash
-sudo apt install ./uptriage_0.2.0_all.deb
+sudo apt install ./uptriage_0.2.1_all.deb
 uptriage --version
 ```
 
