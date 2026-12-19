@@ -1,0 +1,233 @@
+from __future__ import annotations
+
+import io
+import stat
+import tarfile
+import tomllib
+from pathlib import Path
+
+import pytest
+from tests.sandbox.capsule_host import APP, PUBLIC_KEY, build_host
+from tools import apt_capsule, capsule_sim
+from tools.apt_capsule import (
+    CapsuleError,
+    capture,
+    check_capsule,
+    collect_capsule,
+    is_public_keyring,
+    manifest_text,
+    path_class,
+    signed_by_paths,
+    strip_fields,
+    unpack,
+    write_capsule,
+)
+from tools.sanitize import Sanitizer
+
+from uptriage.backends.system import FsRoot
+
+
+def _capsule_dir(tmp_path: Path, *, with_lists: bool = False) -> Path:
+    host = build_host(tmp_path / "host")
+    capsule = collect_capsule(FsRoot(host), Sanitizer(), with_lists=with_lists)
+    directory = tmp_path / "capsule"
+    manifest = manifest_text(capsule, name="test", created="2026-12-20T00:00:00Z", with_lists=True)
+    write_capsule(capsule, directory, manifest)
+    return directory
+
+
+def test_strip_fields_drops_continuation_lines() -> None:
+    text = "Package: a\nConffiles:\n /etc/a 00\n /etc/b 11\nVersion: 1\n Description-like\n"
+    assert strip_fields(text, {"conffiles"}) == "Package: a\nVersion: 1\n Description-like\n"
+
+
+def test_capture_collects_state_and_excludes_secrets(tmp_path: Path) -> None:
+    directory = _capsule_dir(tmp_path)
+    root = directory / "root"
+    status = (root / "var/lib/dpkg/status").read_text()
+    assert "Conffiles" not in status
+    assert f"Package: {APP}\nStatus: install ok installed" in status
+    assert "maintainer@build.example.test" not in status
+    assert not (root / "etc/apt/auth.conf.d").exists()
+    assert "mirror-pass" not in (root / "etc/apt/sources.list.d/ubuntu.sources").read_text()
+    assert "proxy-pass" not in (root / "etc/apt/apt.conf.d/90proxy").read_text()
+    assert "SERIAL" not in (root / "etc/dgx-release").read_text()
+    assert (root / "usr/share/keyrings/capsule-archive.gpg").read_bytes() == PUBLIC_KEY
+    assert not (root / "usr/share/keyrings/unreferenced.gpg").exists()
+    assert not (root / "etc/apt/trusted.gpg.d/secret.asc").exists()
+    assert not (root / "var/lib/apt/lists").exists()
+    assert (root / "boot/vmlinuz-7.0.0-1025-nvidia").read_bytes() == b""
+    assert (root / "lib/modules/7.0.0-1025-nvidia/kernel/nvidia-595-open/nvidia.ko").is_file()
+    assert (root / "lib/modules/6.17.0-1014-nvidia").is_dir()
+    manifest = tomllib.loads((directory / "capsule.toml").read_text())
+    assert manifest["host"]["arch"] == "arm64"
+    assert manifest["host"]["profile"] == "gb10-dgxos"
+    assert manifest["files"]["skipped"] == [
+        "/etc/apt/trusted.gpg.d/secret.asc: not an OpenPGP public keyring"
+    ]
+    assert check_capsule(directory) == []
+
+
+def test_with_lists_copies_index_files_but_not_the_lock(tmp_path: Path) -> None:
+    lists = _capsule_dir(tmp_path, with_lists=True) / "root/var/lib/apt/lists"
+    assert sorted(path.name for path in lists.iterdir()) == [
+        "ports.example.test_dists_noble_Release"
+    ]
+
+
+def test_identity_field_change_aborts_capture(tmp_path: Path) -> None:
+    host = build_host(tmp_path / "host")
+    status = host / "var/lib/dpkg/status"
+    status.write_text(status.read_text().replace("Version: 1.0", "Version: 1234567890123"))
+    with pytest.raises(CapsuleError, match="package identity field"):
+        collect_capsule(FsRoot(host), Sanitizer(), with_lists=False)
+
+
+def test_missing_status_is_an_error(tmp_path: Path) -> None:
+    with pytest.raises(CapsuleError, match="dpkg/status"):
+        collect_capsule(FsRoot(tmp_path), Sanitizer(), with_lists=False)
+
+
+def test_keyring_and_signed_by_detection() -> None:
+    assert is_public_keyring(PUBLIC_KEY)
+    assert is_public_keyring(b"-----BEGIN PGP PUBLIC KEY BLOCK-----\n")
+    assert not is_public_keyring(b"")
+    assert not is_public_keyring(b"plain text")
+    assert not is_public_keyring(bytes((0x95, 0, 1)))  # secret-key packet
+    assert not is_public_keyring(PUBLIC_KEY + b"-----BEGIN PGP PRIVATE KEY BLOCK-----")
+    text = (
+        "deb [arch=arm64 signed-by=/usr/share/keyrings/a.gpg] https://x noble main\n"
+        "Signed-By: /etc/apt/keyrings/b.asc\n"
+        "Signed-By: /home/user/c.gpg\n"
+        "deb [signed-by=/usr/share/keyrings/../../../etc/shadow] https://x noble main\n"
+    )
+    assert signed_by_paths(text) == {"/usr/share/keyrings/a.gpg", "/etc/apt/keyrings/b.asc"}
+
+
+def test_path_classes_do_not_cross_directories() -> None:
+    assert path_class("etc/apt/sources.list.d/a.list") == "sanitized"
+    assert path_class("etc/apt/sources.list.d/a/b.list") is None
+    assert path_class("usr/share/keyrings/a.gpg") == "keyring"
+    assert path_class("var/lib/apt/lists/a_Packages") == "list"
+    assert path_class("lib/modules/7.0/kernel/nvidia-595-open/nvidia.ko") == "marker"
+    assert path_class("etc/shadow") is None
+
+
+def test_check_reports_unsafe_entries(tmp_path: Path) -> None:
+    directory = _capsule_dir(tmp_path)
+    root = directory / "root"
+    (root / "etc/apt/auth.conf.d").mkdir()
+    (root / "etc/apt/auth.conf.d/a.conf").write_text("x")
+    (root / "etc/shadow").write_text("x")
+    (root / "boot/vmlinuz-7.0.0-1025-nvidia").write_text("not empty")
+    (root / "etc/apt/sources.list.d/leak.list").write_text("deb https://u:p@example.test x\n")
+    (root / "etc/apt/keyrings").mkdir()
+    (root / "etc/apt/keyrings/link.gpg").symlink_to(root / "usr/share/keyrings/capsule-archive.gpg")
+    (directory / "stray").write_text("x")
+    assert check_capsule(directory) == [
+        "root/boot/vmlinuz-7.0.0-1025-nvidia: marker file is not empty",
+        "root/etc/apt/auth.conf.d: credential file",
+        "root/etc/apt/auth.conf.d/a.conf: credential file",
+        "root/etc/apt/keyrings/link.gpg: not a regular file or directory",
+        "root/etc/apt/sources.list.d/leak.list: needs sanitization",
+        "root/etc/shadow: unexpected path",
+        "stray: outside root/",
+    ]
+
+
+def test_check_rejects_bad_manifest(tmp_path: Path) -> None:
+    (tmp_path / "capsule.toml").write_text("[capsule]\nformat = 99\n")
+    assert check_capsule(tmp_path) == ["capsule.toml: unsupported capsule format"]
+
+
+def test_capture_writes_private_archive_outside_repository(tmp_path: Path) -> None:
+    host = build_host(tmp_path / "host")
+    output = tmp_path / "capsules"
+    archive = capture("gx10", output, with_lists=True, fs=FsRoot(host), sanitizer=Sanitizer())
+    assert stat.S_IMODE(archive.stat().st_mode) == 0o600
+    assert stat.S_IMODE(output.stat().st_mode) == 0o700
+    assert archive.name.startswith("gx10-") and archive.name.endswith("Z.tar.gz")
+    with tarfile.open(archive) as bundle:
+        assert all(member.uid == 0 and member.uname == "" for member in bundle.getmembers())
+    directory = unpack(archive, tmp_path / "unpacked")
+    assert check_capsule(directory) == []
+    assert sorted(path.name for path in output.iterdir()) == [archive.name]
+    with pytest.raises(CapsuleError, match="outside the repository"):
+        capture(
+            "gx10",
+            apt_capsule.REPO / "tests",
+            with_lists=False,
+            fs=FsRoot(host),
+            sanitizer=Sanitizer(),
+        )
+
+
+def test_unpack_rejects_links_and_multiple_roots(tmp_path: Path) -> None:
+    def archive(name: str, members: list[tarfile.TarInfo]) -> Path:
+        path = tmp_path / name
+        with tarfile.open(path, "w:gz") as bundle:
+            for member in members:
+                bundle.addfile(member, io.BytesIO(b"") if member.isfile() else None)
+        return path
+
+    link = tarfile.TarInfo("capsule/root/etc/passwd")
+    link.type, link.linkname = tarfile.SYMTYPE, "/etc/passwd"
+    with pytest.raises(CapsuleError, match="links"):
+        unpack(archive("link.tar.gz", [link]), tmp_path / "a")
+    with pytest.raises(CapsuleError, match="exactly one"):
+        unpack(
+            archive("two.tar.gz", [tarfile.TarInfo("a/x"), tarfile.TarInfo("b/y")]),
+            tmp_path / "b",
+        )
+    with pytest.raises(tarfile.TarError):
+        unpack(archive("escape.tar.gz", [tarfile.TarInfo("../escape")]), tmp_path / "c")
+
+
+def test_capture_cli_rejects_identifying_names(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit):
+        apt_capsule.main(["capture", "--name", "Bad Name", "--output", str(tmp_path)])
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_check_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    directory = _capsule_dir(tmp_path)
+    assert apt_capsule.main(["check", str(directory)]) == 0
+    (directory / "root/etc/shadow").write_text("x")
+    assert apt_capsule.main(["check", str(directory)]) == 1
+    assert "root/etc/shadow: unexpected path" in capsys.readouterr().err
+
+
+def test_simulator_refuses_to_run_on_the_host(tmp_path: Path) -> None:
+    directory = _capsule_dir(tmp_path)
+    with pytest.raises(SystemExit) as exit_info:
+        capsule_sim.main([str(directory)])
+    assert exit_info.value.code == 2
+    assert not capsule_sim.in_capsule_container()
+
+
+def test_place_replaces_apt_state_and_sets_architecture(tmp_path: Path) -> None:
+    directory = _capsule_dir(tmp_path)
+    target = tmp_path / "container"
+    (target / "etc/apt/sources.list.d").mkdir(parents=True)
+    (target / "etc/apt/sources.list.d/old.list").write_text("deb http://old x\n")
+    (target / "var/lib/apt/lists").mkdir(parents=True)
+    (target / "var/lib/apt/lists/old_Packages").write_text("x")
+    (target / "var/lib/apt/lists/lock").write_text("")
+    (target / "usr/lib").mkdir(parents=True)
+    (target / "usr/lib/os-release").write_text("ID=container\n")
+    (target / "etc/os-release").symlink_to("../usr/lib/os-release")
+    capsule_sim.place(directory, target, arch="arm64", foreign=["armhf"])
+    assert not (target / "etc/apt/sources.list.d/old.list").exists()
+    assert (target / "etc/apt/sources.list.d/capsule.list").is_file()
+    assert sorted(path.name for path in (target / "var/lib/apt/lists").iterdir()) == [
+        "lock",
+        "partial",
+    ]
+    assert not (target / "etc/os-release").is_symlink()
+    assert (target / "usr/lib/os-release").read_text() == "ID=container\n"
+    status = target / "var/lib/dpkg/status"
+    assert status.read_text() == (directory / "root/var/lib/dpkg/status").read_text()
+    override = (target / capsule_sim.OVERRIDE).read_text()
+    assert 'APT::Architecture "arm64";' in override
+    assert 'APT::Architectures { "arm64"; "armhf"; };' in override
+    assert "#clear APT::Update::Post-Invoke-Success;" in override
