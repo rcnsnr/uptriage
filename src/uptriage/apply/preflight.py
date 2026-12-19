@@ -2,47 +2,27 @@
 
 from __future__ import annotations
 
-import os
 import shutil
 from pathlib import Path
 
 from uptriage.backends.apt_sim import check_dependencies
+from uptriage.backends.dashboard import dashboard_update
+from uptriage.backends.locks import lock_holders
 from uptriage.backends.system import FsRoot
 from uptriage.errors import GateBlocked, LockBusy
 from uptriage.util.proc import Runner
 
-_LOCK_FILES = (
-    "/var/lib/dpkg/lock-frontend",
-    "/var/lib/dpkg/lock",
-    "/var/lib/apt/lists/lock",
-    "/var/cache/apt/archives/lock",
-)
-_LOCK_FIELDS = 6
-_DEVICE_FIELDS = 3
-
 
 def check_package_locks(fs: FsRoot) -> None:
-    inventory = fs.read_text("/proc/locks")
-    if inventory is None:
+    holders = lock_holders(fs)
+    if holders is None:
         raise GateBlocked("G-LOCK: cannot inspect package-manager locks")
-    files: dict[tuple[int, int, int], str] = {}
-    for lock_file in _LOCK_FILES:
-        try:
-            info = fs.path(lock_file).stat()
-        except FileNotFoundError:
-            continue
-        files[(os.major(info.st_dev), os.minor(info.st_dev), info.st_ino)] = lock_file
-    for line in inventory.splitlines():
-        fields = line.split()
-        if len(fields) < _LOCK_FIELDS or fields[1] == "->":
-            continue
-        device = fields[5].split(":")
-        if len(device) != _DEVICE_FIELDS:
-            continue
-        major, minor, inode = device
-        key = (int(major, 16), int(minor, 16), int(inode))
-        if key in files:
-            raise LockBusy(f"G-LOCK: {files[key]} is held by PID {fields[4]}")
+    if not holders:
+        return
+    dashboard = dashboard_update(holders)
+    holder = dashboard or holders[0]
+    owner = " (DGX Dashboard update in progress)" if dashboard else ""
+    raise LockBusy(f"G-LOCK: {holder.path} is held by PID {holder.pid}{owner}")
 
 
 def dpkg_is_clean(runner: Runner) -> bool:
