@@ -74,13 +74,17 @@ ve çelişki 08 dosyasındaki "Açık sorular" bölümüne yazılır.
 
 ## 4. Sürüm yol haritası (özet)
 
+> 2026-12-20: v0.2.0 ve v0.2.1 yayınlandı; ilk sürümlerde salt okunur tarama ile açık onaylı
+> `apply` birlikte geldi (CHANGELOG). v0.3.0 ve v0.4.0'ın içeriği ve sırası
+> [10-max-progress-plan.md](10-max-progress-plan.md) ile yeniden tanımlandı; aşağıdaki tablo onu
+> özetler.
+
 | Sürüm | Tema | Sistemi değiştirir mi? |
 |---|---|---|
-| v0.1 | `scan`, `doctor`, `plan`, `preboot` — tamamen salt okunur | Hayır |
-| v0.2 | Headless: systemd timer, MOTD, JSON state, Prometheus, bildirimler | Hayır (sadece kendi state dosyaları) |
-| v0.3 | `apply` — platform dışı katmanlar (security/updates/third-party/vendor userspace) | Evet (opt-in) |
-| v0.4 | `verify` (GPU doğrulama), platform (T0) için opt-in uygulama, çekirdek saklama politikası | Evet (opt-in) |
-| v0.5 | snap / flatpak / fwupd raporlama + sınırlı uygulama, yönetilen düzeltmeler (pin dosyası) | Evet (opt-in) |
+| v0.1–v0.2 (yayında) | `scan`, `explain`, `profile`, `plan`, `preboot`, `history`, TUI ve platform dışı katmanlar için açık onaylı `apply` | Evet (opt-in) |
+| v0.3.0 | Faz A + B: APT durum kapsülü, `doctor`, headless salt okunur çıktılar (MOTD/Prometheus/state), Ubuntu/Debian + NVIDIA ve salt okunur AMD profilleri (ADR-024/025), DKMS/firmware gate'leri, bekleme sinyali (ADR-026), bildirim + devre dışı gelen timer | Hayır (yeni işlevler salt okunur veya yalnız kendi state dosyaları) |
+| v0.4.0 | Faz C: `rollback` (en iyi çaba), `verify` (GPU doğrulama), snap / flatpak / fwupd raporlama, çekirdek saklama raporu | Evet (`rollback`, opt-in) |
+| v0.5 | Platform (T0) için opt-in uygulama, yönetilen düzeltmeler (pin dosyası), snap/flatpak sınırlı uygulama | Evet (opt-in) |
 | v1.0 | Kararlı JSON şeması, kararlı CLI, cihaz matrisi, .deb + PPA dağıtımı | — |
 
 Detaylar: [05-implementation-phases.md](05-implementation-phases.md).
