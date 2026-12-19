@@ -31,6 +31,7 @@ bildirimler sunar. NVIDIA'nın DGX Dashboard'unun **yerine geçmez, onu tamamlar
 | 06 | [06-testing-quality-security.md](06-testing-quality-security.md) | Test stratejisi, fixture'lar, sandbox, CI, kod kalitesi, aracın kendi güvenliği, gizlilik |
 | 07 | [07-oss-release-community.md](07-oss-release-community.md) | Lisans, repo hijyeni, paketleme ve dağıtım, sürümleme, dokümantasyon, topluluk ve cihaz matrisi |
 | 08 | [08-decisions-and-open-questions.md](08-decisions-and-open-questions.md) | Karar kayıtları (ADR — tümü KABUL), açık sorular, riskler |
+| 10 | [10-max-progress-plan.md](10-max-progress-plan.md) | Maksimum ilerleme planı (v0.3.0 → v0.4.0): fazlar, durma noktaları, "beklemezsek" yolları |
 
 Okuma sırası builder için: **README → 08 → 02 → 03 → 04 → 05 → 06 → 07 → 01** (01 referans/kanıt
 dokümanıdır; bir kuralın "neden"ini merak ettiğinde oraya dön).
