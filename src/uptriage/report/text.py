@@ -134,6 +134,6 @@ def render(report: ScanReport, *, color: str = "auto", tier_filter: set[str] | N
     if summary["total"]:
         lines.append(
             f"{c['dim']}next: uptriage explain <package> for details; "
-            f"applying updates is not implemented yet (pre-alpha){c['reset']}"
+            f"uptriage plan to simulate the update batches{c['reset']}"
         )
     return "\n".join(lines) + "\n"
