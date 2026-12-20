@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from uptriage.doctor.catalog import finding
 from uptriage.doctor.inputs import DoctorInput
 from uptriage.model import Finding
+from uptriage.report.values import unavailable
 
 _REBOOT_PENDING = timedelta(days=7)
 _MIB = 1024 * 1024
@@ -15,7 +16,11 @@ _MIB = 1024 * 1024
 def check_dashboard(data: DoctorInput) -> list[Finding]:
     if not data.host.dashboard_present:
         return []
-    state = {True: "active", False: "inactive", None: "state unknown"}[data.host.dashboard_active]
+    state = {
+        True: "active",
+        False: "inactive",
+        None: unavailable("service state unreadable"),
+    }[data.host.dashboard_active]
     return [
         finding(
             "UPT-DASH-001",

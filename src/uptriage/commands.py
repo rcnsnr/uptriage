@@ -33,6 +33,7 @@ from uptriage.model import (
 from uptriage.policy import impact as impact_policy
 from uptriage.policy.classify import classify
 from uptriage.profiles import DetectionResult, Profile, detect_profile, load_profiles
+from uptriage.report.values import unavailable
 from uptriage.util import log as log_util
 from uptriage.util.proc import RealRunner, Runner
 
@@ -374,14 +375,16 @@ def cmd_explain(args: argparse.Namespace) -> int:
 def _render_explain(item: Classification, report: ScanReport) -> None:
     u = item.update
     print(f"{u.name} {u.installed_version or '-'} -> {u.candidate_version}   ({u.action.value})")
-    print(f"  Source package : {u.source_name or '?'}")
+    source = u.source_name or unavailable("APT did not report a source package")
+    print(f"  Source package : {source}")
     for o in u.origins:
         suite = o.suite or "-"
         version_priority = (
             f", candidate priority {o.version_priority}" if o.version_priority is not None else ""
         )
         print(
-            f"  Origin         : {o.label or o.origin or '?'} ({o.site}, suite: {suite}, "
+            f"  Origin         : {o.label or o.origin or unavailable('no origin label')} "
+            f"({o.site}, suite: {suite}, "
             f"source priority {o.priority}{version_priority})"
         )
     print(f"  Tier           : {item.tier.value}   [{item.rule_id}]")
@@ -442,6 +445,7 @@ def cmd_preboot(args: argparse.Namespace) -> int:
         print(json.dumps(asdict(check), indent=2))
     else:
         estimate = " (estimated)" if check.estimated else ""
-        print(f"Boot kernel: {check.kernel or 'unknown'}{estimate}")
+        kernel = check.kernel or unavailable("no installed kernel image found")
+        print(f"Boot kernel: {kernel}{estimate}")
         print(check.reason if check.ok else f"DO NOT REBOOT: {check.reason}")
     return 0 if check.ok else 20

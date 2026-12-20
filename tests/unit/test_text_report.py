@@ -107,8 +107,17 @@ def test_render_groups_tiers_with_impacts_flags_and_reasons() -> None:
 @pytest.mark.parametrize(
     ("host", "expected"),
     [
-        ({}, "  kernel 7.0.0-1025-nvidia · driver ? · vendor track UNKNOWN · session type unknown"),
-        ({"headless": False}, "  kernel 7.0.0-1025-nvidia · driver ? · vendor track UNKNOWN"),
+        (
+            {},
+            "  kernel 7.0.0-1025-nvidia · driver — (no loaded NVIDIA module reported)"
+            " · vendor track — (vendor OTA recipes were not evaluated)"
+            " · session — (default systemd target unreadable)",
+        ),
+        (
+            {"headless": False, "vendor_track": TrackState.NOT_APPLICABLE},
+            "  kernel 7.0.0-1025-nvidia · driver — (no loaded NVIDIA module reported)"
+            " · vendor track NOT_APPLICABLE",
+        ),
     ],
 )
 def test_render_marks_unknown_driver_and_session(host: dict[str, object], expected: str) -> None:
@@ -118,7 +127,9 @@ def test_render_marks_unknown_driver_and_session(host: dict[str, object], expect
     assert lines[2] == ""
 
 
-@pytest.mark.parametrize(("active", "state"), [(True, "active"), (None, "state unknown")])
+@pytest.mark.parametrize(
+    ("active", "state"), [(True, "active"), (None, "— (service state unreadable)")]
+)
 def test_render_dashboard_state(active: bool | None, state: str) -> None:
     rendered = text.render(_report(dashboard_present=True, dashboard_active=active), color="never")
     assert f"  dashboard {state}\n" in rendered
@@ -142,3 +153,11 @@ def test_color_modes(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "\033[" not in text.render(_report(), color="auto")
     monkeypatch.setenv("NO_COLOR", "")
     assert "\033[" not in text.render(_report(), color="always")
+
+
+def test_unreadable_host_values_always_carry_a_reason() -> None:
+    lines = text.render(_report(dashboard_present=True), color="never").splitlines()[1:3]
+    assert "?" not in "".join(lines)
+    for line in lines:
+        for part in line.split("—")[1:]:
+            assert part.startswith(" ("), line

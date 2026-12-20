@@ -59,7 +59,10 @@ def check_boot(
     if kernel is None or not kernel.has_image:
         return BootCheck(target, estimated, False, "Boot kernel image could not be verified")
     if require_nvidia and (branch is None or kernel.nvidia_module_branch != branch):
-        return BootCheck(
-            target, estimated, False, f"No verified NVIDIA branch {branch or 'unknown'} module"
+        reason = (
+            f"No verified NVIDIA branch {branch} module"
+            if branch
+            else "No verified NVIDIA module: the running driver branch could not be read"
         )
+        return BootCheck(target, estimated, False, reason)
     return BootCheck(target, estimated, True, "Kernel and required module are available")

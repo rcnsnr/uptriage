@@ -415,7 +415,8 @@ def test_system_checks(gx10: Path) -> None:
     assert system.check_pending_reboot(data) == []
     inactive = _input(gx10, dashboard_active=None, dashboard_present=True)
     assert (
-        system.check_dashboard(inactive)[0].evidence[0] == "Dashboard admin service: state unknown"
+        system.check_dashboard(inactive)[0].evidence[0]
+        == "Dashboard admin service: — (service state unreadable)"
     )
     assert system.check_dashboard(_input(gx10, dashboard_present=False)) == []
     (gx10 / "sys/class/dmi/id/sys_vendor").write_text("NVIDIA\n")

@@ -9,7 +9,17 @@ from __future__ import annotations
 import os
 import sys
 
-from uptriage.model import TIER_SHORT, Classification, Finding, ScanReport, Severity, Tier
+from uptriage.model import (
+    TIER_SHORT,
+    Classification,
+    Finding,
+    HostSummary,
+    ScanReport,
+    Severity,
+    Tier,
+    TrackState,
+)
+from uptriage.report.values import unavailable
 
 TIER_TITLES = {
     Tier.T0_PLATFORM: "T0 Platform (kernel/driver — never automatic)",
@@ -49,6 +59,37 @@ def _use_color(mode: str) -> bool:
     return sys.stdout.isatty()
 
 
+def _host_lines(host: HostSummary) -> list[str]:
+    lines: list[str] = []
+    track = host.vendor_track.value
+    if host.vendor_track_detail:
+        track += f" — {host.vendor_track_detail}"
+    elif host.vendor_track is TrackState.UNKNOWN:
+        track = unavailable("vendor OTA recipes were not evaluated")
+    if host.driver_version:
+        driver = host.driver_version
+        if host.driver_branch:
+            driver += f" (branch {host.driver_branch}, {host.driver_source})"
+    else:
+        driver = unavailable("no loaded NVIDIA module reported")
+    session = {
+        True: " · headless",
+        False: "",
+        None: f" · session {unavailable('default systemd target unreadable')}",
+    }[host.headless]
+    lines.append(
+        f"  kernel {host.running_kernel} · driver {driver} · vendor track {track}{session}"
+    )
+    if host.dashboard_present:
+        state = {
+            True: "active",
+            False: "inactive",
+            None: unavailable("service state unreadable"),
+        }[host.dashboard_active]
+        lines.append(f"  dashboard {state}")
+    return lines
+
+
 def render(report: ScanReport, *, color: str = "auto", tier_filter: set[str] | None = None) -> str:
     use_color = _use_color(color)
     c = COLORS if use_color else dict.fromkeys(COLORS, "")
@@ -59,25 +100,7 @@ def render(report: ScanReport, *, color: str = "auto", tier_filter: set[str] | N
         f"{c['bold']}uptriage scan — {host.product or host.device_class} "
         f"({host.profile_id}){c['reset']}"
     )
-    track = host.vendor_track.value
-    if host.vendor_track_detail:
-        track += f" — {host.vendor_track_detail}"
-    driver = f"{host.driver_version or '?'}"
-    if host.driver_branch:
-        driver += f" (branch {host.driver_branch}, {host.driver_source})"
-    lines.append(
-        f"  kernel {host.running_kernel} · driver {driver} · vendor track {track}"
-        + (
-            " · headless"
-            if host.headless
-            else " · session type unknown"
-            if host.headless is None
-            else ""
-        )
-    )
-    if host.dashboard_present:
-        state = {True: "active", False: "inactive", None: "state unknown"}[host.dashboard_active]
-        lines.append(f"  dashboard {state}")
+    lines.extend(_host_lines(host))
     lines.append("")
 
     by_tier: dict[Tier, list[Classification]] = {t: [] for t in Tier}
