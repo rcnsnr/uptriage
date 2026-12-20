@@ -222,19 +222,76 @@ def _host_names(fs: FsRoot, patterns: Iterable[str]) -> Iterator[str]:
             yield "/" + path.relative_to(fs.root).as_posix()
 
 
+class _MalformedPackets(Exception):
+    """Internal sentinel: the byte stream is not a well-formed packet chain."""
+
+
+def _body_length(data: bytes, pos: int, tag_byte: int) -> tuple[int, int]:
+    """Decode one OpenPGP packet body length (RFC 4880 section 4.2.2)."""
+    size = len(data)
+    if tag_byte & 0x40:  # new packet format
+        if pos >= size:
+            raise _MalformedPackets
+        first = data[pos]
+        pos += 1
+        if first < 192:  # noqa: PLR2004 - one-octet length
+            return first, pos
+        if first < 224:  # noqa: PLR2004 - two-octet length
+            if pos >= size:
+                raise _MalformedPackets
+            return ((first - 192) << 8) + data[pos] + 192, pos + 1
+        if first != 255:  # noqa: PLR2004 - partial body length: streaming, not keyrings
+            raise _MalformedPackets
+        width = 4
+    else:  # old packet format
+        kind = tag_byte & 0x03
+        if kind == 3:  # noqa: PLR2004 - indeterminate length type
+            return size - pos, pos  # indeterminate length extends to the end
+        width = (1, 2, 4)[kind]
+    if pos + width > size:
+        raise _MalformedPackets
+    return int.from_bytes(data[pos : pos + width], "big"), pos + width
+
+
+def _packet_tags(data: bytes) -> list[int] | None:
+    """Walk an OpenPGP packet chain (RFC 4880 section 4.2) and return the tags.
+
+    Only the framing is parsed — enough to skip packet bodies safely. Returns
+    None for anything malformed, truncated or using partial (streaming) body
+    lengths, which keyrings never carry.
+    """
+    try:
+        tags: list[int] = []
+        pos = 0
+        while pos < len(data):
+            tag_byte = data[pos]
+            if not tag_byte & 0x80:
+                return None
+            length, body = _body_length(data, pos + 1, tag_byte)
+            if body + length > len(data):
+                return None
+            tags.append((tag_byte & 0x3F) if tag_byte & 0x40 else (tag_byte >> 2) & 0x0F)
+            pos = body + length
+        return tags
+    except _MalformedPackets:
+        return None
+
+
 def is_public_keyring(data: bytes) -> bool:
-    """Accept armored or binary OpenPGP public keys; reject anything with a secret key."""
+    """Accept armored or binary OpenPGP public keys; reject anything with a secret key.
+
+    Binary keyrings are walked packet by packet: a secret-key or secret-subkey
+    packet anywhere in the chain rejects the file, even hidden behind a valid
+    leading public-key packet. Anything unparseable fails closed.
+    """
     if _PRIVATE_MARKER.search(data):
         return False
     if data.lstrip().startswith(_ARMORED_PUBLIC):
         return True
-    if not data:
+    tags = _packet_tags(data)
+    if not tags or tags[0] != 6:  # noqa: PLR2004 - keyrings start with a public-key packet
         return False
-    tag = data[0]
-    if not tag & 0x80:
-        return False
-    packet = (tag & 0x3F) if tag & 0x40 else (tag >> 2) & 0x0F
-    return packet == 6  # noqa: PLR2004 - OpenPGP public-key packet
+    return not any(tag in (5, 7) for tag in tags)  # secret key/subkey packets
 
 
 def signed_by_paths(text: str) -> set[str]:
@@ -277,9 +334,14 @@ def _collect_keyrings(fs: FsRoot, capsule: Capsule) -> None:
     for name, text in capsule.text.items():
         if name.startswith("/etc/apt/sources.list"):
             referenced |= signed_by_paths(text)
-    for name in sorted({*_host_names(fs, KEYRING_PATTERNS), *referenced}):
+    present = set(_host_names(fs, KEYRING_PATTERNS))
+    for name in sorted({*present, *referenced}):
         data = _read_capture(fs, name, MAX_KEYRING_BYTES, capsule)
         if data is None:
+            # A Signed-By reference that resolves to nothing is an apt failure
+            # waiting to happen; make it visible instead of silently skipping it.
+            if name in referenced - present and not fs.path(name).exists():
+                capsule.skipped.append(f"{name}: referenced by Signed-By but missing")
             continue
         if is_public_keyring(data):
             capsule.binary[name] = data

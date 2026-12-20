@@ -280,3 +280,56 @@ def test_symlinks_escaping_known_trees_are_skipped(tmp_path: Path) -> None:
     assert "/etc/apt/sources.list.d/evil.list: symlink outside the captured trees" in skipped
     assert "/etc/apt/trusted.gpg.d/chained.gpg: symlink outside the captured trees" in skipped
     assert "/etc/apt/trusted.gpg.d/loop.gpg: symlink outside the captured trees" in skipped
+
+
+def test_signed_by_reference_to_a_missing_keyring_is_reported(tmp_path: Path) -> None:
+    host = build_host(tmp_path)
+    sources = host / "etc/apt/sources.list.d"
+    (sources / "mirror.list").write_text(
+        "deb [signed-by=/usr/share/keyrings/missing.gpg] "
+        "https://example.invalid/ubuntu noble main\n"
+    )
+    capsule = collect_capsule(FsRoot(host), Sanitizer(), with_lists=False)
+    assert "/usr/share/keyrings/missing.gpg" not in capsule.binary
+    assert any("missing.gpg" in entry and "Signed-By" in entry for entry in capsule.skipped), (
+        capsule.skipped
+    )
+
+
+def test_present_keyrings_are_not_reported_as_missing(tmp_path: Path) -> None:
+    host = build_host(tmp_path)
+    (host / "usr/share/keyrings/present.gpg").write_bytes(PUBLIC_KEY)
+    capsule = collect_capsule(FsRoot(host), Sanitizer(), with_lists=False)
+    assert not any("Signed-By but missing" in entry for entry in capsule.skipped)
+
+
+def test_binary_keyring_walks_the_whole_packet_chain() -> None:
+    secret_packet = bytes((0x95, 0x00, 0x02)) + b"\x07x"  # old-format secret key, 2-byte body
+    assert not is_public_keyring(PUBLIC_KEY + secret_packet)
+    # A secret SUBKEY (tag 7) behind the public key must also reject.
+    secret_subkey = bytes((0x9D, 0x00, 0x02)) + b"\x07x"  # 0x9D: old format, tag 7
+    assert not is_public_keyring(PUBLIC_KEY + secret_subkey)
+    # Benign trailing packets (signatures, user IDs) keep the keyring acceptable.
+    user_id = bytes((0xB4, 0x04)) + b"user"  # 0xB4: old format, tag 13, one-octet length
+    signature = bytes((0x89, 0x00, 0x03)) + b"sig"  # 0x89: old format, tag 2, two-octet length
+    assert is_public_keyring(PUBLIC_KEY + user_id + signature)
+
+
+def test_binary_keyring_fails_closed_on_malformed_chains() -> None:
+    assert not is_public_keyring(PUBLIC_KEY + b"\x99")  # truncated header chain
+    assert not is_public_keyring(PUBLIC_KEY[:-1])  # truncated body
+    assert not is_public_keyring(b"\x99\x00")  # truncated length
+    # Partial (streaming) body lengths never appear in keyrings: new-format
+    # public key (0xC6) with a partial length octet (224..254).
+    assert not is_public_keyring(bytes((0xC6, 224)) + b"\x00" * 8)
+    # Trailing garbage after an otherwise valid packet is corruption, not a keyring.
+    assert not is_public_keyring(PUBLIC_KEY + b"x")
+
+
+def test_new_format_keyring_packets_are_walked() -> None:
+    # New-format public key (tag 6) with a one-octet length, followed by a
+    # new-format secret key (tag 5) with a two-octet length.
+    public = bytes((0xC6, 0x03)) + b"key"
+    secret = bytes((0xC5, 0xC0, 0x00)) + b"\x00" * 192  # two-octet length = 192
+    assert not is_public_keyring(public + secret)
+    assert is_public_keyring(public)

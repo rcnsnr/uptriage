@@ -11,7 +11,7 @@ from pathlib import Path
 GX10_ROOT = Path(__file__).resolve().parents[1] / "fixtures" / "gx10-2026-11-27" / "root"
 APP = "uptriage-cs-app"
 # Old-format OpenPGP public-key packet header (tag 6) followed by filler bytes.
-PUBLIC_KEY = bytes((0x99, 0x00, 0x04)) + b"\x04test"
+PUBLIC_KEY = bytes((0x99, 0x00, 0x05)) + b"\x04test"  # old-format packet, 5-byte body
 
 STATUS = f"""\
 Package: dpkg
