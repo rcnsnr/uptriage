@@ -14,12 +14,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to the scan report [A3]
 - The apply lock check names the process holding a dpkg/APT lock and recognizes a
   running DGX Dashboard update [A3]
+- `uptriage history --show ID` lists the package files kept in the transaction's rollback
+  archive, with the reason when a previous version could not be kept [A4]
+- The doctor reports whether Ubuntu advertises release upgrades (UPT-REL-001); it never
+  changes the setting or offers an upgrade [A4]
 - Developer tools capture an APT state capsule on a device and rebuild its package view
   in a disposable container without the device [A0]
 
 ### Fixed
 
 - The text scan no longer says that applying updates is not implemented [A2]
+- Values that cannot be read are shown as "— (reason)" instead of "?" or "unknown" [A4]
 
 ## [0.2.1]
 

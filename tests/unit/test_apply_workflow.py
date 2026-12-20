@@ -603,3 +603,47 @@ def test_history_lists_recent_records_and_shows_one(
     ]
     assert workflow.cmd_history(_args(last=0)) == 0
     assert capsys.readouterr().out == "No recorded package transactions.\n"
+
+
+def test_history_show_lists_the_rollback_archive(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    state = _history_root(monkeypatch, tmp_path)
+    directory = state / "transactions" / "tx-00000009"
+    directory.mkdir(parents=True, mode=0o700)
+    state.chmod(0o700)
+    (state / "transactions").chmod(0o700)
+    write_record(
+        directory / "result.json",
+        {"transaction": directory.name, "started_at": "t9", "detail": "Applied 1 batch"},
+    )
+    write_record(
+        directory / "rollback.json",
+        {
+            "libexample:arm64": {
+                "version": "1.0",
+                "file": "libexample_1.0_arm64.deb",
+                "sha256": "0" * 64,
+            },
+            "other": {"version": "2:3.1", "status": "not_cached"},
+            "broken": {"version": "4", "status": "copy_failed"},
+            "odd": "not a table",
+        },
+    )
+    assert workflow.cmd_history(_args(show=directory.name)) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "tx-00000009  t9  Applied 1 batch",
+        "  Rollback archive:",
+        "    broken 4  — (copying from the APT cache failed)",
+        "    libexample:arm64 1.0  libexample_1.0_arm64.deb",
+        "    odd — (version not recorded)  — (not archived)",
+        "    other 2:3.1  — (not in the APT cache when the transaction started)",
+    ]
+    assert workflow.cmd_history(_args(show=directory.name, format="json")) == 0
+    record = json.loads(capsys.readouterr().out)[0]
+    assert record["rollback"]["libexample:arm64"]["file"] == "libexample_1.0_arm64.deb"
+    write_record(directory / "rollback.json", {})
+    workflow.cmd_history(_args(show=directory.name))
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "  Rollback archive: no packages were recorded"
+    )
