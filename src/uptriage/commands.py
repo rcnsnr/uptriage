@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from collections.abc import Callable
@@ -11,7 +12,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
-from uptriage import __version__
+from uptriage import __version__, signals
 from uptriage.backends import gpu as gpu_backend
 from uptriage.backends import system as system_backend
 from uptriage.backends.apt_meta import PythonAptMetaSource
@@ -341,10 +342,12 @@ def cmd_scan(args: argparse.Namespace) -> int:
     if args.with_doctor or args.write_state:
         snapshot = gather_snapshot(args)
         report = replace(snapshot.report, findings=gather_findings(snapshot))
+        report = _with_signals(report, snapshot.context, record=args.write_state)
         if args.write_state:
             _write_state(snapshot.context, report)
     else:
-        report = gather_scan(args)
+        snapshot = gather_snapshot(args)
+        report = _with_signals(snapshot.report, snapshot.context, record=False)
     from uptriage.report import json_out, text
 
     if args.tier:
@@ -360,6 +363,41 @@ def cmd_scan(args: argparse.Namespace) -> int:
     else:
         sys.stdout.write(text.render(report_view, color=args.color))
     return report.exit_code()
+
+
+def _with_signals(
+    report: ScanReport,
+    context: RunContext,
+    *,
+    record: bool,
+    fetch: signals.Fetch | None = None,
+) -> ScanReport:
+    """Attach the wait signal (ADR-026). Without `[signals] online = true` no network is used."""
+    config = context.config
+    directory = FsRoot(context.root).path(config.report_state_dir)
+    first_seen_path, cache_path = signals.state_paths(directory)
+    now = datetime.now(UTC)
+    stored = signals.load_first_seen(directory)
+    updates = report.updates
+    if record:
+        stored = signals.record_first_seen(stored, updates, now.date())
+        from uptriage.report.state import atomic_write, state_directory
+
+        state_directory(directory)
+        atomic_write(first_seen_path, json.dumps(stored, indent=2, sort_keys=True) + "\n")
+    updates = signals.annotate_first_seen(updates, stored, now.date())
+    if config.signals_online:
+        settings = signals.OnlineSettings(
+            True, config.signals_forum, config.signals_hosts or signals.DEFAULT_HOSTS
+        )
+        updates = signals.annotate_online(
+            updates,
+            settings,
+            fetch or signals.urllib_fetch,
+            cache_path=cache_path if signals.can_write(directory) else None,
+            now=now,
+        )
+    return replace(report, updates=updates)
 
 
 def _write_state(context: RunContext, report: ScanReport) -> None:
@@ -407,13 +445,12 @@ def cmd_status(args: argparse.Namespace) -> int:
 
 
 def cmd_explain(args: argparse.Namespace) -> int:
-    report = gather_scan(args)
+    snapshot = gather_snapshot(args)
+    report = _with_signals(snapshot.report, snapshot.context, record=False)
     for item in report.updates:
         update = item.update
         if args.package in {update.name, f"{update.name.split(':')[0]}:{update.arch}"}:
             if args.format == "json":
-                import json
-
                 sys.stdout.write(json.dumps(item.to_dict(), indent=2) + "\n")
             else:
                 _render_explain(item, report)
@@ -444,6 +481,8 @@ def _render_explain(item: Classification, report: ScanReport) -> None:
     print(f"  Impacts        : {impacts}")
     if item.flags:
         print(f"  Flags          : {', '.join(sorted(item.flags))}")
+    for line in signals.describe(item):
+        print(f"  Wait signal    : {line}")
     if item.tier.value.startswith("T1"):
         print("  Default policy : not applied by `uptriage apply` unless --include-vendor")
     elif item.tier.value.startswith("T0"):

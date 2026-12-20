@@ -33,6 +33,9 @@ class Config:
     report_state_dir: str = "/var/lib/uptriage"
     report_motd: bool = True
     report_prometheus_textfile: str = ""
+    signals_online: bool = False
+    signals_forum: bool = False
+    signals_hosts: tuple[str, ...] = ()
     raw: dict[str, Any] = field(default_factory=dict)
 
     @staticmethod
@@ -50,6 +53,7 @@ class Config:
             "kernel",
             "verify",
             "vendor",
+            "signals",
         }
         for key in data:
             if key not in known_top:
@@ -62,6 +66,7 @@ class Config:
         gates = data.get("gates", {})
         vendor = data.get("vendor", {})
         report = data.get("report", {})
+        signals = data.get("signals", {})
 
         def _str_list(value: Any, key: str) -> tuple[str, ...]:
             if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
@@ -95,6 +100,9 @@ class Config:
             report_state_dir=str(report.get("state_dir", "/var/lib/uptriage")),
             report_motd=bool(report.get("motd", True)),
             report_prometheus_textfile=str(report.get("prometheus_textfile", "")),
+            signals_online=signals.get("online", False) is True,
+            signals_forum=signals.get("forum", False) is True,
+            signals_hosts=_str_list(signals.get("hosts", []), "signals.hosts"),
             raw=data,
         )
 

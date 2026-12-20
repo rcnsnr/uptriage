@@ -70,7 +70,7 @@ def _item(name: str, tier: Tier, *, flags: frozenset[str] = frozenset()) -> Clas
 
 
 @pytest.fixture
-def report(monkeypatch: pytest.MonkeyPatch) -> ScanReport:
+def report(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> ScanReport:
     scan = ScanReport(
         "test",
         "now",
@@ -81,7 +81,8 @@ def report(monkeypatch: pytest.MonkeyPatch) -> ScanReport:
             _item("plain", Tier.T3_UPDATES),
         ),
     )
-    monkeypatch.setattr(commands, "gather_scan", Mock(return_value=scan))
+    snapshot = Mock(report=scan, context=RunContext(False, Config(), tmp_path))
+    monkeypatch.setattr(commands, "gather_snapshot", Mock(return_value=snapshot))
     return scan
 
 

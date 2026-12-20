@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   G-FW-KNOWNBAD (firmware releases listed with public sources in
   `known_bad_firmware.toml`, first entry `linux-firmware 20251125` / MES 0x83 on gfx1151);
   the AMD doctor finding also flags a currently loaded known-bad MES version [B4]
+- Wait signal (ADR-026): scans record when this host first saw each update candidate and
+  show it in JSON and `explain`; with `[signals] online = true` (default off) the
+  repository publication date and optionally NVIDIA forum topic counts are added, only
+  for allowlisted hosts (docs/wait-signal.md) [B6]
 - Headless, read-only outputs: `scan --write-state` stores the report, doctor findings,
   a MOTD summary and optional Prometheus metrics atomically; `uptriage report` and
   `uptriage status` read them without scanning; the package installs a silent-by-default
