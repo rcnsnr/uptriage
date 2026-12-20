@@ -1,0 +1,1 @@
+deb [signed-by=/usr/share/keyrings/dgx-repo.gpg] https://repo.download.nvidia.com/baseos/ubuntu/noble/arm64/ noble common dgx

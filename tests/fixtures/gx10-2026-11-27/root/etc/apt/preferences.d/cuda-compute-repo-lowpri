@@ -1,0 +1,7 @@
+Package: cuda-drivers*
+Pin: release l=NVIDIA CUDA
+Pin-Priority: -1
+
+Package: nsight-compute nsight-systems
+Pin: origin ports.ubuntu.com
+Pin-Priority: -1

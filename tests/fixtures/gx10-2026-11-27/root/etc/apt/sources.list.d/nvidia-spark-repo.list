@@ -1,0 +1,1 @@
+deb [signed-by=/usr/share/keyrings/nvidia-spark-repo.gpg] https://repo.download.nvidia.com/spark/ubuntu/noble/arm64/ noble main

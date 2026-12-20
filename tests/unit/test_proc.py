@@ -85,6 +85,8 @@ def test_missing_binary(spawn: Mock) -> None:
         ("/usr/bin/apt-get", "update"),
         ("/usr/bin/apt-get", "install", "sample-package"),
         ("/usr/bin/apt-get", "-s", "dist-upgrade"),
+        ("/usr/bin/apt-get", "autoremove"),
+        (*APT_SIMULATION_PREFIX, "autoremove", "--purge"),
         (*APT_SIMULATION_PREFIX, "update"),
         (*APT_SIMULATION_PREFIX, "dist-upgrade", "-o", "Example::Option=1"),
         (*APT_SIMULATION_PREFIX, "--only-upgrade", "--no-remove", "install"),
@@ -147,6 +149,7 @@ def test_accepts_exact_read_only_query_shapes(argv: tuple[str, ...], spawn: Mock
     [
         ("dist-upgrade",),
         ("check",),
+        ("autoremove",),
         ("--only-upgrade", "--no-remove", "install", "libc6:arm64=1:2.39-0ubuntu8"),
         ("--no-remove", "install", "linux-image-example:arm64=1.2.3"),
     ],

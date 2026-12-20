@@ -1,0 +1,5 @@
+Types: deb
+URIs: https://ppa.launchpadcontent.net/pipewire-debian/pipewire-upstream/ubuntu/
+Suites: noble
+Components: main
+Signed-By: /etc/apt/keyrings/pipewire.gpg

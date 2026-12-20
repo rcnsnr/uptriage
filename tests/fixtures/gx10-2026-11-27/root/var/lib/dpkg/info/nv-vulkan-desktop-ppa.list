@@ -1,0 +1,4 @@
+/.
+/etc
+/etc/apt
+/etc/apt/sources.list.d/canonical-nvidia-ubuntu-vulkan-packages-nv-desktop-noble.sources

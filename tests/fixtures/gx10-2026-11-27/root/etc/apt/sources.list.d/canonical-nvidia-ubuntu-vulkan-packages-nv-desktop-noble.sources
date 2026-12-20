@@ -1,0 +1,5 @@
+Types: deb
+URIs: https://ppa.launchpadcontent.net/canonical-nvidia/vulkan-packages-nv-desktop/ubuntu/
+Suites: noble
+Components: main
+Signed-By: /etc/apt/keyrings/vulkan.gpg

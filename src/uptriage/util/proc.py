@@ -110,7 +110,7 @@ _APT_APPLY_ENV: Mapping[str, str] = MappingProxyType(
         "APT_LISTCHANGES_FRONTEND": "none",
     }
 )
-_APT_SIMULATION_COMMANDS = {("dist-upgrade",), ("check",)}
+_APT_SIMULATION_COMMANDS = {("dist-upgrade",), ("check",), ("autoremove",)}
 _APT_POLICY_PREFIX = ("/usr/bin/apt-cache", *APT_MEMORY_OPTIONS, "policy")
 _DPKG_SOURCE_PATH = re.compile(
     r"/etc/apt/(?:sources\.list|sources\.list\.d/[A-Za-z0-9_.-]+\.(?:list|sources))"

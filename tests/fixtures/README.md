@@ -1,6 +1,6 @@
 # Test fixtures
 
-- `gx10-2026-11-27/` reconstructs the published DMI labels, kernel/module layout and NVIDIA PCI class from the reference GX10. Files under its fixture root are test data. Empty kernel and module files only mark which paths existed.
+- `gx10-2026-11-27/` reconstructs the published DMI labels, kernel/module layout and NVIDIA PCI class from the reference GX10. Files under its fixture root are test data. Empty kernel and module files only mark which paths existed. Its APT sources, pins, trusted-key names, periodic settings, the driver-related dpkg entries and one OTA recipe are reconstructed from plan 01 sections 2, 3.2 and 5 for the doctor checks; package versions not given by the plan are representative.
 - `snapshot-2026-11-17/` reconstructs the 77-update example from plan 01 §8 and the counts in plan 03 §9. The package families and vendor version transitions come from the plan. Versions unspecified by the plan are representative values.
 - `ota/` holds handwritten metadata for parser tests.
 

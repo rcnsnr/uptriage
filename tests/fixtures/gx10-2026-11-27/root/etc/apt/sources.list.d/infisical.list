@@ -1,0 +1,1 @@
+deb [signed-by=/usr/share/keyrings/infisical.gpg] https://artifacts-cli.infisical.com/deb stable main
