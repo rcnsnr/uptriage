@@ -9,6 +9,7 @@ capture reads files only and never runs APT or dpkg.
 from __future__ import annotations
 
 import argparse
+import base64
 import fnmatch
 import getpass
 import json
@@ -42,6 +43,11 @@ NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 MACHINES = {"arm64": "aarch64", "amd64": "x86_64"}
 MAX_TEXT_BYTES = 64 * 1024 * 1024
 MAX_KEYRING_BYTES = 1024 * 1024
+# Extraction resource caps; legitimate capsules stay far below these even
+# with --with-lists because APT indexes compress well.
+MAX_MEMBERS = 20_000
+MAX_MEMBER_BYTES = 512 * 1024 * 1024
+MAX_TOTAL_BYTES = 1024 * 1024 * 1024
 MAX_RECIPE_BYTES = 1024 * 1024
 
 # Text state copied after sanitization. Credentials in auth.conf(.d) are never read.
@@ -90,7 +96,7 @@ IDENTITY_FIELDS = frozenset(
 )
 
 _SIGNED_BY_ONELINE = re.compile(r"signed-by=([^\s\]]+)", re.I)
-_SIGNED_BY_DEB822 = re.compile(r"(?im)^signed-by:[ \t]*(\S+)[ \t]*$")
+_SIGNED_BY_DEB822 = re.compile(r"(?im)^signed-by:[ \t]*(\S[^\n]*)[ \t]*$")
 _DEB822_FIELD = re.compile(r"([A-Za-z0-9][A-Za-z0-9-]*):")
 _ARMORED_PUBLIC = b"-----BEGIN PGP PUBLIC KEY BLOCK-----"
 _PRIVATE_MARKER = re.compile(rb"PRIVATE KEY|SECRET KEY")
@@ -182,35 +188,58 @@ SYMLINK_TARGET_PREFIXES = (
 SYMLINK_TARGET_FILES = ("/usr/lib/os-release",)
 
 
-def _resolve_logical(fs: FsRoot, name: str, *, limit: int = 8) -> str | None:
-    """Follow a symlink chain as host-logical paths inside ``fs``; None on loops/errors."""
-    current = name
+def _resolve_canonical(fs: FsRoot, name: str, *, limit: int = 16) -> str | None:
+    """Resolve every symlink component of a host-logical path inside ``fs``.
+
+    Intermediate directories are examined as well as the leaf: a symlinked
+    directory must not smuggle the target outside the captured trees. Returns
+    the canonical host-logical path, or None on loops or read errors.
+    """
+    current = os.path.normpath(name)
     for _ in range(limit):
-        path = fs.path(current)
-        if not path.is_symlink():
+        parts = [part for part in current.split("/") if part]
+        prefix = ""
+        rewritten = False
+        for index, part in enumerate(parts):
+            prefix = f"{prefix}/{part}"
+            if not fs.path(prefix).is_symlink():
+                continue
+            try:
+                raw = os.readlink(fs.path(prefix))
+            except OSError:
+                return None
+            rest = "/".join(parts[index + 1 :])
+            base = raw if raw.startswith("/") else os.path.join(os.path.dirname(prefix), raw)
+            current = os.path.normpath(os.path.join(base, rest))
+            rewritten = True
+            break
+        if not rewritten:
             return current
-        try:
-            raw = os.readlink(path)
-        except OSError:
-            return None
-        if raw.startswith("/"):
-            current = os.path.normpath(raw)
-        else:
-            current = os.path.normpath(os.path.join(os.path.dirname(current), raw))
     return None
+
+
+def _is_auth_path(name: str) -> bool:
+    normalized = os.path.normpath(name)
+    return normalized == "/etc/apt/auth.conf" or normalized.startswith("/etc/apt/auth.conf.d/")
 
 
 def _read_capture(fs: FsRoot, name: str, limit: int, capsule: Capsule) -> bytes | None:
     """Read one file for the capsule; symlink targets must stay in well-known trees."""
-    if fs.path(name).is_symlink():
-        target = _resolve_logical(fs, name)
-        allowed = target in SYMLINK_TARGET_FILES or (
-            target is not None and target.startswith(SYMLINK_TARGET_PREFIXES)
-        )
+    canonical = _resolve_canonical(fs, name)
+    if canonical is None:
+        capsule.skipped.append(f"{name}: unresolvable symlink chain")
+        return None
+    if _is_auth_path(canonical):
+        # Enumeration never lists auth.conf(.d), and no symlink may smuggle it
+        # in either — the sanitizer does not know how to redact credentials.
+        capsule.skipped.append(f"{name}: resolves to APT credential storage")
+        return None
+    if canonical != os.path.normpath(name):
+        allowed = canonical in SYMLINK_TARGET_FILES or canonical.startswith(SYMLINK_TARGET_PREFIXES)
         if not allowed:
             capsule.skipped.append(f"{name}: symlink outside the captured trees")
             return None
-    return _read_bytes(fs, name, limit)
+    return _read_bytes(fs, canonical, limit)
 
 
 def _host_names(fs: FsRoot, patterns: Iterable[str]) -> Iterator[str]:
@@ -277,17 +306,42 @@ def _packet_tags(data: bytes) -> list[int] | None:
         return None
 
 
+def _dearmor(data: bytes) -> bytes | None:
+    """Decode ASCII-armored OpenPGP data (RFC 4880 section 6); None if malformed."""
+    try:
+        text = data.decode("ascii")
+    except UnicodeDecodeError:
+        return None
+    _, _, body = text.partition("\n\n")
+    if not body:
+        return None
+    payload: list[str] = []
+    for line in body.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("-----END PGP") or stripped.startswith("="):
+            break
+        payload.append(stripped)
+    try:
+        return base64.b64decode("".join(payload), validate=True)
+    except ValueError:
+        return None
+
+
 def is_public_keyring(data: bytes) -> bool:
     """Accept armored or binary OpenPGP public keys; reject anything with a secret key.
 
-    Binary keyrings are walked packet by packet: a secret-key or secret-subkey
-    packet anywhere in the chain rejects the file, even hidden behind a valid
-    leading public-key packet. Anything unparseable fails closed.
+    Keyrings are walked packet by packet — binary ones directly, armored ones
+    after decoding: a secret-key or secret-subkey packet anywhere in the chain
+    rejects the file, even hidden behind a valid leading public-key packet or
+    inside an armor labelled public. Anything unparseable fails closed.
     """
     if _PRIVATE_MARKER.search(data):
         return False
     if data.lstrip().startswith(_ARMORED_PUBLIC):
-        return True
+        decoded = _dearmor(data.lstrip())
+        if decoded is None:
+            return False
+        data = decoded
     tags = _packet_tags(data)
     if not tags or tags[0] != 6:  # noqa: PLR2004 - keyrings start with a public-key packet
         return False
@@ -295,8 +349,17 @@ def is_public_keyring(data: bytes) -> bool:
 
 
 def signed_by_paths(text: str) -> set[str]:
-    """Return keyring paths referenced by Signed-By in one-line or deb822 sources."""
-    values = {*_SIGNED_BY_ONELINE.findall(text), *_SIGNED_BY_DEB822.findall(text)}
+    """Return keyring paths referenced by Signed-By in one-line or deb822 sources.
+
+    The option is a list: comma-separated inside one-line brackets,
+    whitespace-separated in deb822, and paths can be mixed with fingerprints
+    (which never start with "/" and drop out here).
+    """
+    values: set[str] = set()
+    for token in _SIGNED_BY_ONELINE.findall(text):
+        values.update(token.split(","))
+    for entry in _SIGNED_BY_DEB822.findall(text):
+        values.update(entry.split())
     return {
         os.path.normpath(value)
         for value in values
@@ -626,8 +689,16 @@ def unpack(archive: Path, destination: Path) -> Path:
         tops = {Path(member.name).parts[0] for member in members if member.name}
         if len(tops) != 1:
             raise CapsuleError("capsule archive must contain exactly one directory")
+        if len(members) > MAX_MEMBERS:
+            raise CapsuleError("capsule archive contains too many entries")
         if any(not (member.isfile() or member.isdir()) for member in members):
             raise CapsuleError("capsule archive contains links or special files")
+        # tar headers declare member sizes, so decompression bombs are visible
+        # before a single byte is written.
+        if any(member.size > MAX_MEMBER_BYTES for member in members):
+            raise CapsuleError("capsule archive contains an oversized file")
+        if sum(member.size for member in members) > MAX_TOTAL_BYTES:
+            raise CapsuleError("capsule archive is too large overall")
         bundle.extractall(destination, filter="data")
     return destination / tops.pop()
 

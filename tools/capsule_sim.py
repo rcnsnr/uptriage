@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -56,24 +57,46 @@ def in_capsule_container() -> bool:
     )
 
 
+# Debian architecture names are lowercase alphanumerics; anything else in this
+# position would be config-file injection, not an architecture.
+_ARCH = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
+_CONF_FRAGMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+
+
+def validated_arch(value: object, what: str) -> str:
+    """Return a strictly validated architecture name or raise CapsuleError."""
+    if not isinstance(value, str) or not _ARCH.fullmatch(value):
+        raise CapsuleError(f"invalid {what} architecture in capsule or arguments: {value!r}")
+    return value
+
+
 def apt_override(arch: str, foreign: Sequence[str] = ()) -> str:
     """APT settings that make the container resolve packages for the captured arch."""
     arches = " ".join(f'"{name}";' for name in (arch, *foreign))
     return (
         "// Written by tools/capsule_sim.py inside the capsule container.\n"
+        "// Capsule fragments are renamed to sort before this file, so these\n"
+        "// directives always win; see place().\n"
         f'APT::Architecture "{arch}";\n'
         f"APT::Architectures {{ {arches} }};\n"
         "#clear APT::Update::Pre-Invoke;\n"
         "#clear APT::Update::Post-Invoke;\n"
         "#clear APT::Update::Post-Invoke-Success;\n"
         "#clear APT::Periodic;\n"
+        "#clear DPkg::Pre-Invoke;\n"
+        "#clear DPkg::Post-Invoke;\n"
+        "#clear DPkg::Pre-Install-Pkgs;\n"
         'Acquire::Languages "none";\n'
     )
 
 
 def _copy_tree(source: Path, target: Path) -> None:
+    parts = Path("etc/apt/apt.conf.d")
     for path in sorted(source.rglob("*")):
-        destination = target / path.relative_to(source)
+        relative = path.relative_to(source)
+        if parts in relative.parents or relative == parts:
+            continue  # capsule config fragments are placed separately; see place()
+        destination = target / relative
         if path.is_dir():
             destination.mkdir(parents=True, exist_ok=True)
             continue
@@ -84,8 +107,35 @@ def _copy_tree(source: Path, target: Path) -> None:
         destination.chmod(0o644)
 
 
+def _place_conf_fragments(source: Path, target: Path) -> None:
+    """Copy the capsule's apt.conf.d fragments so the simulator's override stays last.
+
+    APT reads the parts directory in lexical order, so a capsule fragment named
+    zzz-* would otherwise override the hook-clearing directives and could execute
+    commands inside the container. Every fragment is renamed with an ordering
+    prefix that sorts before the override; the original lexical order is kept.
+    Names APT would ignore on the host are dropped here too.
+    """
+    fragments = source / "etc/apt/apt.conf.d"
+    if not fragments.is_dir():
+        return
+    names = sorted(path.name for path in fragments.iterdir() if path.is_file())
+    index = 0
+    for name in names:
+        if not _CONF_FRAGMENT.fullmatch(name):
+            continue
+        destination = target / "etc/apt/apt.conf.d" / f"00-cap{index:02d}-{name[:40]}"
+        index += 1
+        if destination.exists():
+            destination.unlink()
+        shutil.copyfile(fragments / name, destination)
+        destination.chmod(0o644)
+
+
 def place(capsule: Path, target: Path, *, arch: str, foreign: Sequence[str] = ()) -> None:
     """Replace APT state under ``target`` with the capsule's files."""
+    arch = validated_arch(arch, "native")
+    foreign = [validated_arch(name, "foreign") for name in foreign]
     source = capsule / "root"
     apt = target / "etc/apt"
     if apt.is_dir():
@@ -98,6 +148,7 @@ def place(capsule: Path, target: Path, *, arch: str, foreign: Sequence[str] = ()
     for directory in APT_DIRECTORIES:
         (target / directory).mkdir(parents=True, exist_ok=True)
     _copy_tree(source, target)
+    _place_conf_fragments(source, target)
     (target / OVERRIDE).write_text(apt_override(arch, foreign), encoding="utf-8")
 
 
@@ -122,9 +173,7 @@ def simulate(
     host = load_manifest(capsule)["host"]
     if not isinstance(host, dict):
         raise CapsuleError("the capsule manifest has no [host] table")
-    native = arch or str(host.get("arch") or "")
-    if not native:
-        raise CapsuleError("the capsule does not record a native architecture; pass --arch")
+    native = str(arch or host.get("arch") or "")
     foreign = str(host.get("foreign_arches") or "").split()
     place(capsule, Path("/"), arch=native, foreign=foreign)
     if update:
