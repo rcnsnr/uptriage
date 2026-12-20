@@ -68,6 +68,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   administrator deliberately tightened
 - The scan service pulls in `network-online.target` instead of only ordering
   after it, so the refresh is not wasted on a network that is not up yet
+- Scans evaluate the safety gates over the real pending set under the default
+  policy, so the blocked notification, the Prometheus gate metric, the MOTD
+  line and exit code 20 reflect real scans instead of only apply-time plans;
+  the scan text report shows a Safety gates section [review F4]
+- Boot verification accepts DKMS-built modules on DKMS hosts, so `preboot`
+  and platform apply no longer refuse the DKMS driver setup that is the
+  ubuntu-nvidia desktop default [review F5]
+- The ubuntu-nvidia profile models the full ubuntu-restricted flavor matrix
+  validated against the noble archive: server and server-open modules, the
+  nvidia-<branch>srv module directories, and driver source detection that
+  previously never resolved on generic x86 hosts [review F6]
+- `timer enable|disable|status` works in production: the systemctl argument
+  separator is accepted by the runner allowlist it itself enforces [review F7]
 
 ### Security
 
@@ -86,6 +99,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a linked sources entry or keyring cannot copy unrelated file contents into a
   capsule; keyrings are validated by walking the whole OpenPGP packet chain, so
   secret key material hidden behind a leading public-key packet is rejected
+- Capsule capture resolves symlinks canonically rather than lexically, so APT
+  credential storage cannot be exfiltrated into a capsule through chained or
+  intermediate-directory symlinks, and armored keyrings are decoded and walked
+  as an RFC 4880 packet chain so hidden secret key packets are rejected
+  [review F2/F3]
+- The capsule simulator renames capsule-controlled APT config fragments so its
+  hook-clearing override keeps the final word: a capsule can no longer re-add
+  update hooks that execute commands inside the simulator container, and
+  architecture strings are validated before entering configuration [review F1]
 
 ## [0.2.1]
 
