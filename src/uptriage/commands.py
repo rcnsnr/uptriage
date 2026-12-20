@@ -19,7 +19,7 @@ from uptriage.backends.apt_sim import SimulationResult, simulate_dist_upgrade
 from uptriage.backends.system import FsRoot
 from uptriage.backends.vendor_ota import detect_track
 from uptriage.context import RunContext
-from uptriage.errors import ConfigError, EnvironmentUnsupported, GateBlocked
+from uptriage.errors import ConfigError, EnvironmentUnsupported, GateBlocked, PermissionRequired
 from uptriage.model import (
     TIER_SHORT,
     Classification,
@@ -334,9 +334,13 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
 
 def cmd_scan(args: argparse.Namespace) -> int:
-    if args.with_doctor:
+    if args.write_state and os.geteuid() != 0:
+        raise PermissionRequired("writing the scan state requires root")
+    if args.with_doctor or args.write_state:
         snapshot = gather_snapshot(args)
         report = replace(snapshot.report, findings=gather_findings(snapshot))
+        if args.write_state:
+            _write_state(snapshot.context, report)
     else:
         report = gather_scan(args)
     from uptriage.report import json_out, text
@@ -353,6 +357,50 @@ def cmd_scan(args: argparse.Namespace) -> int:
         sys.stdout.write(json_out.render(report_view))
     else:
         sys.stdout.write(text.render(report_view, color=args.color))
+    return report.exit_code()
+
+
+def _write_state(context: RunContext, report: ScanReport) -> None:
+    from uptriage.report.state import write_state
+
+    config = context.config
+    fs = FsRoot(context.root)
+    textfile = config.report_prometheus_textfile
+    write_state(
+        fs.path(config.report_state_dir),
+        report,
+        motd=config.report_motd,
+        prometheus_textfile=fs.path(textfile) if textfile else None,
+    )
+
+
+def _stored_report(args: argparse.Namespace) -> ScanReport:
+    from uptriage.report.state import read_state
+
+    context = RunContext.create(Path(args.config) if args.config else None)
+    return read_state(FsRoot(context.root).path(context.config.report_state_dir))
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    report = _stored_report(args)
+    from uptriage.report import json_out, motd, oneline, prometheus, text
+
+    renderers: dict[str, Callable[[ScanReport], str]] = {
+        "json": json_out.render,
+        "motd": motd.render,
+        "prometheus": prometheus.render,
+        "oneline": oneline.render,
+    }
+    render = renderers.get(args.format)
+    sys.stdout.write(render(report) if render else text.render(report, color=args.color))
+    return 0
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    report = _stored_report(args)
+    from uptriage.report import oneline
+
+    sys.stdout.write(oneline.render(report))
     return report.exit_code()
 
 

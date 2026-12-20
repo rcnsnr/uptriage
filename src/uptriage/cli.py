@@ -50,6 +50,7 @@ def build_parser() -> argparse.ArgumentParser:
         no_tui=False,
         tier=None,
         with_doctor=False,
+        write_state=False,
         color="auto",
         exit_zero=False,
         verbose=False,
@@ -84,6 +85,23 @@ def build_parser() -> argparse.ArgumentParser:
     p_scan.add_argument(
         "--with-doctor", action="store_true", help="include doctor findings in the report"
     )
+    p_scan.add_argument(
+        "--write-state",
+        action="store_true",
+        help="store the report, doctor findings, MOTD and metrics for headless use (root)",
+    )
+    p_report = sub.add_parser(
+        "report",
+        parents=[_common()],
+        conflict_handler="resolve",
+        help="print the last stored scan in another format (no new scan)",
+    )
+    p_report.add_argument(
+        "--format",
+        choices=["text", "json", "motd", "prometheus", "oneline"],
+        help="output format (default text)",
+    )
+    sub.add_parser("status", parents=[common], help="one-line summary of the last stored scan")
     p_doctor = sub.add_parser(
         "doctor", parents=[common], help="report system health and hygiene findings (read-only)"
     )
@@ -136,12 +154,14 @@ def _plan_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def _dispatch(args: argparse.Namespace) -> int:
-    if args.command in {"scan", "doctor", "explain", "profile", "preboot"}:
+    if args.command in {"scan", "doctor", "report", "status", "explain", "profile", "preboot"}:
         from uptriage import commands
 
         discovery = {
             "scan": commands.cmd_scan,
             "doctor": commands.cmd_doctor,
+            "report": commands.cmd_report,
+            "status": commands.cmd_status,
             "explain": commands.cmd_explain,
             "profile": commands.cmd_profile,
             "preboot": commands.cmd_preboot,

@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to the scan report [A3]
 - The apply lock check names the process holding a dpkg/APT lock and recognizes a
   running DGX Dashboard update [A3]
+- Headless, read-only outputs: `scan --write-state` stores the report, doctor findings,
+  a MOTD summary and optional Prometheus metrics atomically; `uptriage report` and
+  `uptriage status` read them without scanning; the package installs a silent-by-default
+  MOTD script (docs/headless.md) [A5]
 - `uptriage history --show ID` lists the package files kept in the transaction's rollback
   archive, with the reason when a previous version could not be kept [A4]
 - The doctor reports whether Ubuntu advertises release upgrades (UPT-REL-001); it never

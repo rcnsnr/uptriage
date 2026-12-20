@@ -155,6 +155,14 @@ def _build(wheelhouse: Path, output_dir: Path) -> Path:
         launcher = _stage_application(package)
         _install_wheels(wheelhouse, package / "usr/lib/uptriage/vendor", env)
 
+        motd = package / "etc/update-motd.d/88-uptriage"
+        motd.parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / "data/motd/88-uptriage", motd)
+        (package / "DEBIAN/conffiles").write_text(
+            "/etc/update-motd.d/88-uptriage\n", encoding="utf-8"
+        )
+        executables = {launcher, motd}
+
         docs = package / "usr/share/doc/uptriage"
         docs.mkdir(parents=True)
         for filename_doc in ["README.md", "README-tr.md"]:
@@ -168,7 +176,7 @@ def _build(wheelhouse: Path, output_dir: Path) -> Path:
         for path in package.rglob("*"):
             if path.is_symlink():
                 raise ValueError(f"unexpected package link: {path.relative_to(package)}")
-            path.chmod(0o755 if path.is_dir() or path == launcher else 0o644)
+            path.chmod(0o755 if path.is_dir() or path in executables else 0o644)
         archive = temp / filename
         subprocess.run(  # noqa: S603 - fixed dpkg-deb command and private staging paths
             ["/usr/bin/dpkg-deb", "--root-owner-group", "--build", str(package), str(archive)],
