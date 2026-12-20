@@ -23,6 +23,7 @@ from uptriage.model import (
     Tier,
     TrackState,
 )
+from uptriage.notify import http
 from uptriage.notify.base import DEFAULT_EVENTS, NotifySettings, detect_events, dispatch
 from uptriage.notify.email import Email
 from uptriage.notify.ntfy import Ntfy
@@ -344,3 +345,21 @@ def test_https_channel_urls_do_not_warn(caplog: pytest.LogCaptureFixture) -> Non
     with caplog.at_level(logging.WARNING, logger="uptriage.notify"):
         notify.build_channels(settings)
     assert not caplog.records
+
+
+def test_secret_permission_policy() -> None:
+    secret = http._secret_problem
+    assert secret(0, 0o100600, 1000) is None  # unprivileged callers are unchecked
+    assert secret(1000, 0o100600, 0) == "not owned by root; refusing to use the secret as root"
+    assert secret(0, 0o100620, 0) == "group/world-writable; refusing to use the secret"
+    assert secret(0, 0o100604, 0) == "accessible by other users; refusing to use the secret"
+    assert secret(0, 0o100600, 0) is None
+    assert secret(0, 0o100640, 0) is None  # group sharing is a deliberate design
+
+
+def test_read_secret_enforces_permissions_only_as_root(tmp_path: Path) -> None:
+    target = tmp_path / "token"
+    target.write_text("secret-value\n")
+    assert http.read_secret(str(target)) == "secret-value"
+    # As soon as ownership and permissions match the documented root storage the
+    # same file reads fine as root too; the pure policy above covers the failures.

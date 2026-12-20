@@ -144,6 +144,16 @@ Repeats are suppressed: an event is sent again only after
 configured in `/etc/uptriage/config.toml`; secrets live in root-owned files
 and are never logged. A 10 second timeout with one retry applies.
 
+Delivery is at-least-one-channel: an event counts as notified as soon as any
+one channel accepts it, and a permanently broken channel does not cause
+retries of events another channel already delivered — its failures are logged
+on every new event instead. When every channel fails the event is not
+recorded, so the next scan tries again. As root, secret files must be owned by
+root, not writable by group or others, and not accessible by other users; a
+file that violates this is refused and the channel fails with a logged reason.
+Redirects are never followed, so a redirecting endpoint can never receive the
+token or the payload.
+
 ```toml
 [notify]
 events = ["security", "blocked", "reboot-required", "reboot-reminder", "off-track-change"]

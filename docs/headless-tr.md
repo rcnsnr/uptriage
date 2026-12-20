@@ -146,6 +146,17 @@ değiştiğinde hemen yeniden gönderilir. Kanallar `/etc/uptriage/config.toml`
 içinde yapılandırılır; gizli bilgiler root'a ait dosyalarda yaşar ve asla
 günlüğe yazılmaz. 10 saniyelik zaman aşımı ve bir yeniden deneme uygulanır.
 
+Teslimat en-az-bir-kanal semantiğindedir: bir olay, kanallardan herhangi biri
+kabul ettiği anda bildirilmiş sayılır ve kalıcı olarak bozuk bir kanal, başka
+bir kanala zaten ulaşmış olayların yeniden denenmesine yol açmaz — onun
+hataları her yeni olayda günlüğe yazılır. Tüm kanallar başarısız olursa olay
+kaydedilmez, böylece sonraki tarama yeniden dener. Root iken gizli dosyalar
+root'a ait olmalı, grup veya diğerleri tarafından yazılabilir olmamalı ve
+diğer kullanıcılar tarafından erişilebilir olmamalıdır; bunu ihlal eden dosya
+reddedilir ve kanal, nedeni günlüğe yazılarak başarısız olur. Yönlendirmeler
+asla takip edilmez, böylece yönlendirme yapan bir uç nokta token'ı veya
+içeriği asla alamaz.
+
 ```toml
 [notify]
 events = ["security", "blocked", "reboot-required", "reboot-reminder", "off-track-change"]
