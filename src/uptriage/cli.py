@@ -34,6 +34,30 @@ def _common() -> argparse.ArgumentParser:
     return common
 
 
+IMPLEMENTED_PLANES = ("apt",)
+KNOWN_PLANES = (*IMPLEMENTED_PLANES, "snap", "flatpak", "fwupd")
+
+
+def _planes(value: str) -> tuple[str, ...]:
+    """Parse and validate --planes in the multi-plane shape plan 03 specifies.
+
+    Only apt exists today; naming another plane fails loudly at parse time
+    instead of being silently ignored.
+    """
+    planes = tuple(dict.fromkeys(part.strip() for part in value.split(",") if part.strip()))
+    if not planes:
+        raise argparse.ArgumentTypeError("at least one plane is required")
+    unknown = sorted(set(planes) - set(KNOWN_PLANES))
+    if unknown:
+        raise argparse.ArgumentTypeError(f"unknown plane(s): {', '.join(unknown)}")
+    unimplemented = sorted(set(planes) - set(IMPLEMENTED_PLANES))
+    if unimplemented:
+        raise argparse.ArgumentTypeError(
+            "plane(s) not implemented yet (planned for v0.4.0): " + ", ".join(unimplemented)
+        )
+    return planes
+
+
 def build_parser() -> argparse.ArgumentParser:
     common = _common()
     parser = argparse.ArgumentParser(
@@ -76,7 +100,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_scan = sub.add_parser(
         "scan", parents=[common], help="discover and classify pending updates (read-only)"
     )
-    p_scan.add_argument("--planes", default="apt", choices=["apt"], help="package plane")
+    p_scan.add_argument(
+        "--planes",
+        default=("apt",),
+        type=_planes,
+        metavar="PLANES",
+        help="comma-separated package planes to scan (implemented: apt)",
+    )
     p_scan.add_argument(
         "--tier",
         action="append",

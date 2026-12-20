@@ -69,3 +69,21 @@ def test_scan_json_reports_apt_dispositions_and_filters_rows(
         "test-phased": {"security", "phased"},
         "test-kept": {"security", "kept_back"},
     }
+
+
+def test_planes_argument_validation(capsys: pytest.CaptureFixture[str]) -> None:
+    from uptriage.cli import build_parser
+
+    parser = build_parser()
+    assert parser.parse_args(["scan"]).planes == ("apt",)
+    assert parser.parse_args(["scan", "--planes", "apt"]).planes == ("apt",)
+    assert parser.parse_args(["scan", "--planes", "apt,apt"]).planes == ("apt",)
+    for value, fragment in (
+        ("snap", "not implemented yet"),
+        ("apt,flatpak", "not implemented yet"),
+        ("foo", "unknown plane"),
+        ("", "at least one plane"),
+    ):
+        with pytest.raises(SystemExit):
+            parser.parse_args(["scan", "--planes", value])
+        assert fragment in capsys.readouterr().err
