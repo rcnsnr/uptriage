@@ -55,9 +55,15 @@ def _public_uri(candidate: Any) -> str | None:
         parsed = urlsplit(uri)
     except (AttributeError, ValueError, StopIteration):
         return None
-    if parsed.scheme not in {"http", "https"} or parsed.username or not parsed.hostname:
+    if (
+        parsed.scheme not in {"http", "https"}
+        or parsed.username
+        or parsed.password
+        or not parsed.hostname
+    ):
         return None
-    return f"{parsed.scheme}://{parsed.hostname}{parsed.path}"
+    # netloc keeps the port and IPv6 brackets; credentials are rejected above.
+    return f"{parsed.scheme}://{parsed.netloc}{parsed.path}"
 
 
 def _url_key(uri: str) -> tuple[str, str, int | None, str] | None:
