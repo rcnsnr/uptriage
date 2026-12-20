@@ -71,6 +71,20 @@ def test_timer_status_queries_both_states(root, capsys: pytest.CaptureFixture[st
     ]
 
 
+def test_timer_status_argv_passes_the_real_runner_allowlist(root) -> None:
+    # Regression test: the fake runners in this file cannot notice when the
+    # production read-only matcher rejects the argv, which once made
+    # `timer status` raise PermissionError on real systems.
+    from uptriage.util.proc import _allowed_read_only
+
+    runner = FakeRunner()
+    args = argparse.Namespace(action="status", name="scan")
+    assert run_timer(args, runner=runner) == 0
+    assert runner.calls
+    for call in runner.calls:
+        assert _allowed_read_only(tuple(call)), call
+
+
 def test_timer_enable_reports_systemctl_failure(root, capsys: pytest.CaptureFixture[str]) -> None:
     runner = FakeRunner({("/usr/bin/systemctl", "enable"): ProcResult((), 1, "", "missing unit")})
     args = argparse.Namespace(action="enable", name="scan")

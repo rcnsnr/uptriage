@@ -116,8 +116,8 @@ _DPKG_SOURCE_PATH = re.compile(
     r"/etc/apt/(?:sources\.list|sources\.list\.d/[A-Za-z0-9_.-]+\.(?:list|sources))"
 )
 _SYSTEMCTL_UNIT_QUERIES = {
-    ("is-active",),
-    ("is-enabled",),
+    ("is-active", "--"),
+    ("is-enabled", "--"),
     ("show", "--property=LoadState", "--property=ActiveState", "--"),
 }
 _SYSTEMD_SERVICE = re.compile(r"[A-Za-z0-9_.@][A-Za-z0-9_.@:-]*\.(?:service|timer)")

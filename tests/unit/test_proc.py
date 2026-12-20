@@ -128,7 +128,7 @@ def test_rejects_unlisted_commands_in_and_out_of_container(
         DPKG_VERSIONS,
         ("/usr/bin/apt-cache", *APT_MEMORY_OPTIONS, "policy", "libc6:arm64"),
         ("/usr/bin/systemctl", "get-default"),
-        ("/usr/bin/systemctl", "is-active", "dgx-dashboard-admin.service"),
+        ("/usr/bin/systemctl", "is-active", "--", "dgx-dashboard-admin.service"),
         (
             "/usr/bin/systemctl",
             "show",
