@@ -114,7 +114,7 @@ class DoctorInput:
     def nvidia_expected(self) -> bool:
         """The host should run an NVIDIA driver (GB10 profile or NVIDIA hardware)."""
         return (
-            self.profile.device_class == "gb10"
+            (self.profile.gpu.vendor == "nvidia" and self.profile.gpu.require_module)
             or self.system.loaded_module_version is not None
             or nvidia_present(self.fs)
         )

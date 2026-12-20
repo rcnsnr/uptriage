@@ -231,7 +231,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
 def _platform_safety(snapshot: ScanSnapshot, plan: Plan, fs: FsRoot) -> None:
     if not any(batch.tier is Tier.T0_PLATFORM for batch in plan.batches):
         return
-    if snapshot.profile.device_class == "gb10" and plan.host.driver_branch is None:
+    if snapshot.profile.gpu.require_module and plan.host.driver_branch is None:
         raise GateBlocked("G-KMOD: cannot verify the active NVIDIA driver branch")
     if plan.host.dashboard_present is None:
         raise GateBlocked("G-PLATFORM-DEFER: Dashboard presence could not be verified")
@@ -239,7 +239,7 @@ def _platform_safety(snapshot: ScanSnapshot, plan: Plan, fs: FsRoot) -> None:
         fs,
         snapshot.system.kernels,
         branch=plan.host.driver_branch,
-        require_nvidia=snapshot.profile.device_class == "gb10",
+        require_nvidia=snapshot.profile.gpu.require_module,
     )
     if check.estimated or not check.ok:
         raise GateBlocked("G-KMOD: cannot verify a working boot kernel before the platform change")
@@ -339,7 +339,7 @@ def perform_apply(
                 fs,
                 system.kernels,
                 branch=target_branch,
-                require_nvidia=snapshot.profile.device_class == "gb10",
+                require_nvidia=snapshot.profile.gpu.require_module,
             )
             if not result.ok or result.estimated:
                 reason = (

@@ -7,7 +7,7 @@ import pytest
 
 from uptriage.backends.system import OsRelease, SystemInfo
 from uptriage.errors import ConfigError
-from uptriage.profiles import detect_profile, load_profiles
+from uptriage.profiles import detect_profile, load_builtin_profiles, load_profiles
 
 
 def _gx10() -> SystemInfo:
@@ -91,6 +91,10 @@ def test_unknown_profile_field_warns(tmp_path: Path):
         ('[[impacts]]\nimpact = "WRONG"\n', "invalid impact type"),
         ('[[impacts]]\nimpact = "REBOOT"\nglobs = ["sample"]\n', "requires an ID and pattern"),
         ("[invalid\n", "invalid profile"),
+        ('[gpu]\nvendor = "intel"\n', "gpu.vendor must be"),
+        ('[gpu]\nmodule_source = "binary"\n', "gpu.module_source must be"),
+        ('[gpu]\npci_vendor = "10de"\n', "gpu.pci_vendor must look like"),
+        ("[gpu]\nrequire_module = 1\n", "wrong type for gpu.require_module"),
     ],
 )
 def test_invalid_profile_fields_are_rejected(tmp_path: Path, suffix: str, error: str):
@@ -110,3 +114,13 @@ def test_root_refuses_writable_local_profile(tmp_path: Path, monkeypatch: pytest
 def test_unknown_forced_profile_is_an_error():
     with pytest.raises(ConfigError, match="unknown profile 'missing'"):
         detect_profile(load_profiles(), _gx10(), None, forced_id="missing")
+
+
+def test_builtin_gpu_stacks():
+    profiles = load_builtin_profiles()
+    for name in ("gb10-dgxos", "gb10-ubuntu"):
+        gpu = profiles[name].gpu
+        assert (gpu.vendor, gpu.module_source, gpu.module_name) == ("nvidia", "prebuilt", "nvidia")
+        assert gpu.pci_vendor == "0x10de" and gpu.require_module
+    generic = profiles["generic"].gpu
+    assert (generic.vendor, generic.require_module, generic.module_name) == ("none", False, None)

@@ -483,7 +483,7 @@ def cmd_preboot(args: argparse.Namespace) -> int:
         fs,
         system.kernels,
         branch=branch,
-        require_nvidia=detection.profile.device_class == "gb10" or bool(gpu.name),
+        require_nvidia=detection.profile.gpu.require_module or bool(gpu.name),
         selected=args.kernel,
     )
     if args.format == "json":

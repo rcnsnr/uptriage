@@ -18,6 +18,14 @@ signals = [
   { kind = "dmi",         field = "product_family", contains = "DGX Spark", score = 1 },
 ]
 
+# GPU software stack (plan 10 B1): Ubuntu's signed, prebuilt NVIDIA open modules.
+[gpu]
+vendor = "nvidia"
+module_source = "prebuilt"
+module_name = "nvidia"
+pci_vendor = "0x10de"
+require_module = true
+
 [driver]
 primary_source = "ubuntu-restricted"
 module_dir_pattern = "nvidia-{branch}-open"
