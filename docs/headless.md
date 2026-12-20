@@ -124,6 +124,10 @@ drop-in such as `/etc/systemd/system/uptriage-scan.service.d/paths.conf`:
 ReadWritePaths=/var/lib/prometheus/node-exporter
 ```
 
+With a custom `state_dir` the packaged MOTD script no longer matches reality:
+`88-uptriage` reads only the default `/var/lib/uptriage/motd.txt`. Either keep
+the default or install your own script reading the custom path.
+
 ## Notifications
 
 `scan --notify` (as root) evaluates the notification events after the scan and

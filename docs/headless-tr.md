@@ -126,6 +126,10 @@ izin verin:
 ReadWritePaths=/var/lib/prometheus/node-exporter
 ```
 
+Özel bir `state_dir` ile paketlenen MOTD betiği gerçeklikten kopar:
+`88-uptriage` yalnızca varsayılan `/var/lib/uptriage/motd.txt` yolunu okur.
+Varsayılanı koruyun ya da özel yolu okuyan kendi betiğinizi kurun.
+
 ## Bildirimler
 
 `scan --notify` (root olarak) taramadan sonra bildirim olaylarını değerlendirir
