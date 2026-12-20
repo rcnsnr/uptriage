@@ -244,6 +244,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
+    from uptriage.util import log
+
+    log.setup(verbose=args.verbose, quiet=args.quiet)
+
     if args.no_tui and args.command == "tui":
         parser.error("--no-tui cannot be used with the tui command")
     if args.command is None:
