@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import smtplib
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -322,3 +323,24 @@ def test_email_smtp_failure_is_oserror_without_secret() -> None:
     channel = Email("ops@x", "from@x", "smtp.x", factory=lambda h, p: _BrokenSMTP(h, p))
     with pytest.raises(OSError, match="SMTP error"):
         channel.send(notify.Event("t", "t", "m", "d"), _report(), hostname=None)
+
+
+def test_plain_http_channel_urls_warn_except_loopback(caplog: pytest.LogCaptureFixture) -> None:
+    settings = NotifySettings(
+        channels={
+            "webhook": {"url": "http://hooks.example.com/uptriage"},
+            "ntfy": {"server": "http://127.0.0.1:8086", "topic": "t"},
+        }
+    )
+    with caplog.at_level(logging.WARNING, logger="uptriage.notify"):
+        notify.build_channels(settings)
+    messages = [record.getMessage() for record in caplog.records]
+    assert any("webhook URL uses plain http" in message for message in messages)
+    assert not any("ntfy URL uses plain http" in message for message in messages)
+
+
+def test_https_channel_urls_do_not_warn(caplog: pytest.LogCaptureFixture) -> None:
+    settings = NotifySettings(channels={"ntfy": {"server": "https://ntfy.sh", "topic": "t"}})
+    with caplog.at_level(logging.WARNING, logger="uptriage.notify"):
+        notify.build_channels(settings)
+    assert not caplog.records

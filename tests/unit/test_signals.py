@@ -194,3 +194,10 @@ def test_scan_json_carries_the_signal(
     assert extra["first_seen"] == "2026-12-01" and "first_seen_days" in extra
     assert main(["explain", "example"]) == 0
     assert "Wait signal    : first seen on this host 2026-12-01" in capsys.readouterr().out
+
+
+def test_last_modified_lookup_preserves_a_nondefault_port() -> None:
+    uri = "https://ports.ubuntu.com:8443/ubuntu-ports/pool/p.deb"
+    http = Http({uri: (200, {"last-modified": "Thu, 11 Dec 2025 08:00:00 GMT"}, b"")})
+    assert signals._last_modified(http, uri, ("ports.ubuntu.com",)) == "2025-12-11"
+    assert http.calls == [("HEAD", uri)]

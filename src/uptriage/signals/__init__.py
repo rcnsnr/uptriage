@@ -137,7 +137,8 @@ def _last_modified(fetch: Fetch, uri: str, hosts: tuple[str, ...]) -> str | None
     parsed = urlsplit(uri)
     if parsed.scheme != "https" or parsed.username or (parsed.hostname or "") not in hosts:
         return None
-    status, headers, _ = fetch("HEAD", f"https://{parsed.hostname}{parsed.path}")
+    # netloc keeps a non-default port; credentialed URIs were rejected above.
+    status, headers, _ = fetch("HEAD", f"https://{parsed.netloc}{parsed.path}")
     value = headers.get("last-modified")
     if status != 200 or not value:  # noqa: PLR2004
         return None
@@ -231,20 +232,11 @@ def urllib_fetch(method: str, url: str) -> tuple[int, dict[str, str], bytes]:
     import urllib.error
     import urllib.request
 
-    class SameHost(urllib.request.HTTPRedirectHandler):
-        def redirect_request(  # type: ignore[no-untyped-def]
-            self, req, fp, code, msg, headers, newurl
-        ):
-            if (
-                urlsplit(newurl).scheme != "https"
-                or urlsplit(newurl).hostname != urlsplit(req.full_url).hostname
-            ):
-                return None
-            return super().redirect_request(req, fp, code, msg, headers, newurl)
+    from uptriage.util.net import same_host_opener
 
     if urlsplit(url).scheme != "https":
         raise OSError("only https lookups are allowed")
-    opener = urllib.request.build_opener(SameHost)
+    opener = same_host_opener(schemes=("https",))
     request = urllib.request.Request(  # noqa: S310
         url, method=method, headers={"User-Agent": "uptriage-wait-signal"}
     )
