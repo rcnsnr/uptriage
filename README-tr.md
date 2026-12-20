@@ -148,11 +148,18 @@ kullanın.
 ```bash
 ./bin/uptriage --no-tui
 ./bin/uptriage scan --format json
+./bin/uptriage doctor
 ./bin/uptriage explain libc6
 ./bin/uptriage profile
 ./bin/uptriage plan --tiers security
 ./bin/uptriage preboot
 ```
+
+`uptriage doctor` salt okunur sağlık ve hijyen bulgularını raporlar: eşleşen NVIDIA
+modülü olmayan çekirdekler, pin'lenmemiş CUDA sürücü paketleri, yinelenen veya
+güvenilmeyen APT kaynakları ve daha fazlası. Her bulgu
+[docs/findings](docs/findings/README-tr.md) altındaki bir sayfaya bağlanır. Yalnız
+kritik bir bulguda 20 koduyla çıkar.
 
 ## İncelenen planı uygulama
 

@@ -49,6 +49,7 @@ def build_parser() -> argparse.ArgumentParser:
         format="text",
         no_tui=False,
         tier=None,
+        with_doctor=False,
         color="auto",
         exit_zero=False,
         verbose=False,
@@ -79,6 +80,19 @@ def build_parser() -> argparse.ArgumentParser:
         choices=sorted(TIER_SHORT.values()),
         type=str.upper,
         help="only show this tier (repeatable), e.g. --tier T2",
+    )
+    p_scan.add_argument(
+        "--with-doctor", action="store_true", help="include doctor findings in the report"
+    )
+    p_doctor = sub.add_parser(
+        "doctor", parents=[common], help="report system health and hygiene findings (read-only)"
+    )
+    p_doctor.add_argument("--only", metavar="IDS", help="comma-separated finding IDs")
+    p_doctor.add_argument(
+        "--severity",
+        choices=["info", "warning", "critical"],
+        default="info",
+        help="minimum severity to report (default info)",
     )
     p_explain = sub.add_parser(
         "explain", parents=[common], help="explain one package's classification"
@@ -122,11 +136,12 @@ def _plan_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def _dispatch(args: argparse.Namespace) -> int:
-    if args.command in {"scan", "explain", "profile", "preboot"}:
+    if args.command in {"scan", "doctor", "explain", "profile", "preboot"}:
         from uptriage import commands
 
         discovery = {
             "scan": commands.cmd_scan,
+            "doctor": commands.cmd_doctor,
             "explain": commands.cmd_explain,
             "profile": commands.cmd_profile,
             "preboot": commands.cmd_preboot,

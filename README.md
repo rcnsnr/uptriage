@@ -141,11 +141,17 @@ installation, use `uptriage` in place of `./bin/uptriage`.
 ```bash
 ./bin/uptriage --no-tui
 ./bin/uptriage scan --format json
+./bin/uptriage doctor
 ./bin/uptriage explain libc6
 ./bin/uptriage profile
 ./bin/uptriage plan --tiers security
 ./bin/uptriage preboot
 ```
+
+`uptriage doctor` reports read-only health and hygiene findings: kernels without a
+matching NVIDIA module, unpinned CUDA driver packages, duplicate or untrusted APT
+sources and more. Each finding links to a page in [docs/findings](docs/findings/README.md).
+It exits with 20 only for a critical finding.
 
 ## Apply a reviewed plan
 

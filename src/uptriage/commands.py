@@ -19,13 +19,15 @@ from uptriage.backends.apt_sim import SimulationResult, simulate_dist_upgrade
 from uptriage.backends.system import FsRoot
 from uptriage.backends.vendor_ota import detect_track
 from uptriage.context import RunContext
-from uptriage.errors import EnvironmentUnsupported, GateBlocked
+from uptriage.errors import ConfigError, EnvironmentUnsupported, GateBlocked
 from uptriage.model import (
     TIER_SHORT,
     Classification,
+    Finding,
     HostSummary,
     PackageUpdate,
     ScanReport,
+    Severity,
     TrackState,
 )
 from uptriage.policy import impact as impact_policy
@@ -275,8 +277,67 @@ def _host_summary(
     )
 
 
+def gather_findings(
+    snapshot: ScanSnapshot,
+    *,
+    only: frozenset[str] | None = None,
+    minimum: Severity = Severity.INFO,
+) -> tuple[Finding, ...]:
+    """Run the read-only doctor checks on an existing scan snapshot."""
+    from uptriage.doctor import run_checks
+    from uptriage.doctor.inputs import collect_input
+
+    data = collect_input(
+        FsRoot(snapshot.context.root),
+        snapshot.runner,
+        system=snapshot.system,
+        host=snapshot.report.host,
+        profile=snapshot.profile,
+        config=snapshot.context.config,
+        updates=snapshot.report.updates,
+    )
+    return run_checks(data, only=only, minimum=minimum)
+
+
+def _finding_ids(value: str | None) -> frozenset[str] | None:
+    if not value:
+        return None
+    from uptriage.doctor.catalog import SPECS
+
+    ids = frozenset(item.strip().upper() for item in value.split(",") if item.strip())
+    if unknown := sorted(ids - SPECS.keys()):
+        raise ConfigError(f"unknown finding ID(s): {', '.join(unknown)}")
+    return ids
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    only = _finding_ids(args.only)
+    snapshot = gather_snapshot(args)
+    findings = gather_findings(snapshot, only=only, minimum=Severity(args.severity.upper()))
+    from uptriage.report import text
+
+    if args.format == "json":
+        import json
+
+        document = {
+            "schema": "uptriage.doctor/v1",
+            "tool_version": snapshot.report.tool_version,
+            "generated_at": snapshot.report.generated_at,
+            "host": snapshot.report.host.to_dict(),
+            "findings": [item.to_dict() for item in findings],
+        }
+        sys.stdout.write(json.dumps(document, indent=2) + "\n")
+    else:
+        sys.stdout.write(text.render_findings(findings, color=args.color))
+    return 20 if any(item.severity is Severity.CRITICAL for item in findings) else 0
+
+
 def cmd_scan(args: argparse.Namespace) -> int:
-    report = gather_scan(args)
+    if args.with_doctor:
+        snapshot = gather_snapshot(args)
+        report = replace(snapshot.report, findings=gather_findings(snapshot))
+    else:
+        report = gather_scan(args)
     from uptriage.report import json_out, text
 
     if args.tier:

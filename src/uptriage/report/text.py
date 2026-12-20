@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 import sys
 
-from uptriage.model import TIER_SHORT, Classification, ScanReport, Tier
+from uptriage.model import TIER_SHORT, Classification, Finding, ScanReport, Severity, Tier
 
 TIER_TITLES = {
     Tier.T0_PLATFORM: "T0 Platform (kernel/driver — never automatic)",
@@ -124,6 +124,11 @@ def render(report: ScanReport, *, color: str = "auto", tier_filter: set[str] | N
             )
         lines.append("")
 
+    if report.findings:
+        lines.append(f"{c['bold']}Doctor findings ({len(report.findings)}){c['reset']}")
+        lines.extend(_finding_lines(report.findings, c))
+        lines.append("")
+
     summary = report.summary()
     flags = summary["status_flags"]
     lines.append(
@@ -136,4 +141,35 @@ def render(report: ScanReport, *, color: str = "auto", tier_filter: set[str] | N
             f"{c['dim']}next: uptriage explain <package> for details; "
             f"uptriage plan to simulate the update batches{c['reset']}"
         )
+    return "\n".join(lines) + "\n"
+
+
+_SEVERITY_COLORS = {Severity.CRITICAL: "red", Severity.WARNING: "yellow", Severity.INFO: "dim"}
+
+
+def _finding_lines(findings: tuple[Finding, ...], c: dict[str, str]) -> list[str]:
+    lines: list[str] = []
+    for item in findings:
+        color = c[_SEVERITY_COLORS[item.severity]]
+        lines.append(
+            f"  {color}{item.severity.value:<8}{c['reset']} {item.finding_id}  {item.title}"
+        )
+        lines.extend(f"             {evidence}" for evidence in item.evidence)
+        lines.append(f"             -> {item.recommendation}")
+        lines.append(f"             {c['dim']}{item.doc_url}{c['reset']}")
+    return lines
+
+
+def render_findings(findings: tuple[Finding, ...], *, color: str = "auto") -> str:
+    """Doctor report: one block per finding, most severe first."""
+    c = COLORS if _use_color(color) else dict.fromkeys(COLORS, "")
+    if not findings:
+        return "uptriage doctor — no findings\n"
+    counts = {
+        severity: sum(item.severity is severity for item in findings) for severity in Severity
+    }
+    header = ", ".join(
+        f"{count} {severity.value.lower()}" for severity, count in counts.items() if count
+    )
+    lines = [f"{c['bold']}uptriage doctor — {header}{c['reset']}", *_finding_lines(findings, c)]
     return "\n".join(lines) + "\n"
