@@ -102,7 +102,13 @@ def _check_fields(table: Any, section: str, source: str) -> None:
 
 
 def _check_detection(detect: dict[str, Any], source: str) -> None:
-    selectors = {"arch": None, "gpu_name": None, "dgx_release": "key", "dmi": "field"}
+    selectors = {
+        "arch": None,
+        "gpu_name": None,
+        "dgx_release": "key",
+        "dmi": "field",
+        "pci_vendor": None,
+    }
     for signal in detect.get("signals", []):
         _check_fields(signal, "signal", source)
         kind = signal.get("kind")

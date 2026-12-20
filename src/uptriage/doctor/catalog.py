@@ -76,6 +76,13 @@ SPECS: dict[str, FindingSpec] = {
             "Check `lsmod | grep nvidia`, `dmesg` and `nvidia-smi`; the GPU is unusable.",
         ),
         FindingSpec(
+            "UPT-SB-001",
+            _WARN,
+            "Secure Boot may reject the DKMS-built NVIDIA module",
+            "Confirm that the DKMS signing key is enrolled as a MOK before rebooting, or use "
+            "Ubuntu's signed prebuilt modules.",
+        ),
+        FindingSpec(
             "UPT-KRN-001",
             _WARN,
             "Installed kernels lack a matching NVIDIA module",

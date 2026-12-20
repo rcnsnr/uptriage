@@ -130,6 +130,8 @@ def _kernel_gate(
         kernel_versions.add(host.running_kernel)
     if not kernel_versions or (not profile.driver and host.driver_branch is None):
         return None
+    if host.driver_source == "dkms":
+        return None  # DKMS-built modules are checked by G-DKMS-BUILD, not by package name
 
     branch = next(iter(targets)) if len(targets) == 1 else host.driver_branch
     module_pattern = profile.driver.get("module_pkg_pattern")
@@ -147,6 +149,7 @@ def _kernel_gate(
         module = (
             profile.fill(module_pattern, codename=host.codename, os_version=host.os_version or "")
             .replace("{branch}", str(branch))
+            .replace("{open}", "" if host.driver_flavor == "proprietary" else "-open")
             .replace("{kver}", kernel)
         )
         if module not in package_names and installed(module) is None:

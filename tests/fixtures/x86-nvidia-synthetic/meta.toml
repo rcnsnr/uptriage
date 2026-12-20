@@ -1,0 +1,4 @@
+[capture]
+source = "synthetic"
+date = "2026-12-20"
+notes = "x86_64 Ubuntu 24.04 with a discrete NVIDIA GPU and Ubuntu prebuilt open modules; hardware-unverified (plan 10 B2)."

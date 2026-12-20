@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to the scan report [A3]
 - The apply lock check names the process holding a dpkg/APT lock and recognizes a
   running DGX Dashboard update [A3]
+- Ubuntu/Debian systems with a non-GB10 NVIDIA GPU are recognized by the new
+  `ubuntu-nvidia` profile (hardware-unverified): generic/HWE kernel module checks,
+  proprietary and open module flavors, DKMS installs, and the UPT-SB-001 Secure Boot
+  finding for DKMS modules whose signing key is not enrolled [B2]
 - Headless, read-only outputs: `scan --write-state` stores the report, doctor findings,
   a MOTD summary and optional Prometheus metrics atomically; `uptriage report` and
   `uptriage status` read them without scanning; the package installs a silent-by-default

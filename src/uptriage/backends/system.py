@@ -23,7 +23,7 @@ _NVRM_RE = re.compile(
     re.MULTILINE,
 )
 _NVIDIA_VERSION_RE = re.compile(r"\d+\.\d+(?:\.\d+)?")
-_MODULE_DIR_RE = re.compile(r"^nvidia-(\d+)-(open|proprietary)$")
+_MODULE_DIR_RE = re.compile(r"^nvidia-(\d+)(?:srv)?(?:-(open|proprietary))?$")
 _COHERENT_RE = re.compile(r'^CoherentGPUMemoryMode:\s*"?([^"\s]+)"?', re.MULTILINE)
 
 
@@ -81,6 +81,7 @@ class SystemInfo:
     arch: str
     loaded_module_flavor: str | None = None
     reboot_required: bool = False
+    display_pci_vendors: tuple[str, ...] = ()  # PCI vendor IDs of display controllers
 
     @property
     def headless(self) -> bool | None:
@@ -108,6 +109,18 @@ def parse_key_value_file(text: str, *, drop_serial: bool = False) -> dict[str, s
             continue
         result[key] = value.strip().strip('"')
     return result
+
+
+def display_pci_vendors(fs: FsRoot) -> tuple[str, ...]:
+    """PCI vendor IDs of display controllers (class 0x03xxxx), read from sysfs."""
+    vendors: set[str] = set()
+    for device in fs.glob("/sys/bus/pci/devices/*/class"):
+        base = f"/sys/bus/pci/devices/{device.parent.name}"
+        if (fs.read_text(f"{base}/class") or "").strip().casefold().startswith("0x03"):
+            vendor = (fs.read_text(f"{base}/vendor") or "").strip().casefold()
+            if vendor:
+                vendors.add(vendor)
+    return tuple(sorted(vendors))
 
 
 def read_dmi(fs: FsRoot) -> dict[str, str]:
@@ -202,7 +215,7 @@ def discover_kernels(fs: FsRoot, running: str) -> tuple[KernelInfo, ...]:
                     has_module = any(child.glob("nvidia.ko*"))
                     if has_module:
                         branch = int(match.group(1))
-                        flavor = match.group(2)
+                        flavor = match.group(2) or "proprietary"
                         break
         dkms_dir = fs.path(f"/lib/modules/{version}/updates/dkms")
         has_dkms = dkms_dir.is_dir() and any(dkms_dir.glob("nvidia.ko*"))
@@ -318,5 +331,6 @@ def collect(fs: FsRoot, runner: Runner | None = None) -> SystemInfo:
         default_target=default_target(fs, runner),
         arch=arch or "",
         loaded_module_flavor=module_flavor,
+        display_pci_vendors=display_pci_vendors(fs),
         reboot_required=fs.exists("/run/reboot-required") or fs.exists("/var/run/reboot-required"),
     )

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 
-from uptriage.doctor.checks import apt, drivers, kernels, release, repos, system
+from uptriage.doctor.checks import apt, drivers, kernels, release, repos, secureboot, system
 from uptriage.doctor.inputs import DoctorInput
 from uptriage.model import Finding, Severity
 from uptriage.util import log as log_util
@@ -14,6 +14,7 @@ log = log_util.get("doctor")
 Check = Callable[[DoctorInput], list[Finding]]
 CHECKS: tuple[Check, ...] = (
     *drivers.CHECKS,
+    *secureboot.CHECKS,
     *kernels.CHECKS,
     *repos.CHECKS,
     *release.CHECKS,

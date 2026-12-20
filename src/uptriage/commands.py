@@ -244,7 +244,9 @@ def _host_summary(
         running_module.nvidia_module_flavor if running_module else None
     )
     driver_source = "unknown"
-    if (
+    if running_module and running_module.has_dkms_module:
+        driver_source = "dkms"
+    elif (
         running_module
         and running_module.nvidia_module_branch
         and not running_module.has_dkms_module

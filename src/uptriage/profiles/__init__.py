@@ -21,12 +21,12 @@ from uptriage.backends.system import SystemInfo
 from uptriage.errors import ConfigError
 from uptriage.profiles.schema import validate
 
-BUILTIN_ORDER = ("gb10-dgxos", "gb10-ubuntu", "generic")  # most specific first
+BUILTIN_ORDER = ("gb10-dgxos", "gb10-ubuntu", "ubuntu-nvidia", "generic")  # most specific first
 
 
 @dataclass(frozen=True, slots=True)
 class Signal:
-    kind: str  # arch | gpu_name | dgx_release | dmi
+    kind: str  # arch | gpu_name | dgx_release | dmi | pci_vendor
     score: int
     equals: str | None = None
     contains: str | None = None
@@ -219,6 +219,10 @@ def evaluate_signal(signal: Signal, sysinfo: SystemInfo, gpu_name: str | None) -
     elif signal.kind == "dmi":
         value = sysinfo.dmi.get(signal.field or "")
         matched, detail = _cmp(value)
+    elif signal.kind == "pci_vendor":
+        vendors = sysinfo.display_pci_vendors
+        found = next((vendor for vendor in vendors if _cmp(vendor)[0]), None)
+        matched, detail = _cmp(found) if found else (False, f"display vendors {list(vendors)}")
     else:
         matched, detail = False, f"unknown signal kind {signal.kind!r}"
     return SignalResult(signal=signal, matched=matched, detail=detail)

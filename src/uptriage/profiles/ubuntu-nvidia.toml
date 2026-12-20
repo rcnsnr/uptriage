@@ -1,0 +1,168 @@
+# Ubuntu/Debian systems with an NVIDIA GPU other than GB10 (ADR-024).
+# Hardware-unverified: patterns follow Ubuntu's restricted-modules naming for the
+# generic and HWE kernel flavors; community captures confirm them (plan 10 B2).
+# {codename}, {os_version}, {branch}, {open} and {kver} are filled at runtime.
+
+[profile]
+id = "ubuntu-nvidia"
+name = "Ubuntu or Debian with an NVIDIA GPU"
+device_class = "nvidia"
+min_score = 3
+
+[detect]
+signals = [
+  { kind = "pci_vendor", equals = "0x10de", score = 3, required = true },
+]
+
+# Ubuntu's signed, prebuilt modules by default; DKMS installs are detected at runtime.
+[gpu]
+vendor = "nvidia"
+module_source = "prebuilt"
+module_name = "nvidia"
+pci_vendor = "0x10de"
+require_module = true
+
+[driver]
+primary_source = "ubuntu-restricted"
+module_meta_pattern = "linux-modules-nvidia-{branch}{open}-generic-hwe-{os_version}"
+module_pkg_pattern = "linux-modules-nvidia-{branch}{open}-{kver}"
+branch_check_exclude = ["nvidia-modprobe", "nvidia-settings", "libxnvctrl0", "nvidia-xconfig"]
+branch_version_globs = [
+  "nvidia-open", "nvidia-driver-open", "libnvidia-compute", "nvidia-dkms-open",
+  "nvidia-kernel-source-open", "cuda-drivers", "cuda-drivers-fabricmanager",
+]
+cuda_repo_label = "NVIDIA CUDA"
+branch_name_regexes = [
+  '^(?:lib)?nvidia-[a-z0-9-]*?-(\d{3})(?:-server)?(?:-open)?(?:[:-]|$)',
+  '^linux-modules-nvidia-(\d{3})(?:-server)?(?:-open)?-',
+  '^xserver-xorg-video-nvidia-(\d{3})(?:-server)?$',
+]
+
+[tiers.T0]
+binary_exclude = [
+  "libnvidia-container*",   # T1: container toolkit libraries
+  "linux-firmware*",        # T1/T2/T3 depending on origin; impact REBOOT
+  "linux-libc-dev", "linux-tools-common", "linux-crashdump",
+]
+
+[[tiers.T0.rules]]
+rule_id = "TIER.T0.KERNEL_IMAGE"
+binary_globs = ["linux-image-*"]
+source_globs = ["linux-signed*", "linux-meta*"]
+
+[[tiers.T0.rules]]
+rule_id = "TIER.T0.GPU_KERNEL_MODULE"
+binary_globs = ["linux-modules-nvidia-*"]
+source_globs = ["linux-restricted-modules*", "linux-restricted-signatures*"]
+
+[[tiers.T0.rules]]
+rule_id = "TIER.T0.KERNEL_MODULES"
+binary_globs = [
+  "linux-modules-*", "linux-headers-*", "linux-generic*", "linux-tools-*-generic*",
+  "linux-*-hwe-*",
+]
+source_globs = ["linux", "linux-hwe-*"]
+
+[[tiers.T0.rules]]
+rule_id = "TIER.T0.GPU_DRIVER"
+binary_globs = [
+  "nvidia-driver-*", "nvidia-kernel-*", "nvidia-dkms-*", "nvidia-utils-*",
+  "nvidia-compute-utils-*", "nvidia-firmware-*", "libnvidia-*", "xserver-xorg-video-nvidia-*",
+  "nvidia-open", "nvidia-open-*", "cuda-drivers*", "nvidia-driver-pinning-*",
+]
+source_globs = ["nvidia-graphics-drivers-*", "nvidia-kmod-open", "nvidia-open"]
+
+[[tiers.T0.rules]]
+rule_id = "TIER.T0.BOOTLOADER"
+binary_globs = ["grub-efi-*", "grub-pc*", "grub-common", "grub2-common", "shim-signed", "initramfs-tools*"]
+source_globs = ["grub2-signed", "shim-signed"]
+
+# Only added to T0 when policy.cluster = true; otherwise informational `fabric` flag.
+[tiers.T0_cluster]
+binary_globs = [
+  "rdma-core", "ibverbs-*", "libibverbs*", "librdmacm*", "libibumad*", "libibmad*",
+  "mlnx-*", "nvidia-mlnx-*", "mstflint", "ucx-*", "libucx*", "perftest", "srptools",
+  "rdmacm-utils", "infiniband-diags", "libnccl*",
+]
+
+[tiers.T1]
+# Only NVIDIA's own repositories; no DGX OS channels on these systems.
+origin_labels = ["NVIDIA CUDA"]
+sites = ["developer.download.nvidia.com", "nvidia.github.io"]
+vendor_source_owner_globs = ["cuda-*", "nvidia-*"]
+binary_globs = [
+  "nvidia-container-*", "libnvidia-container*", "nvidia-modprobe", "nvidia-settings",
+  "libxnvctrl0", "nvidia-persistenced", "cuda-*", "nsight-*",
+]
+
+[tiers.T2]
+origins = ["Ubuntu", "UbuntuESM", "UbuntuESMApps"]
+suite_suffixes = ["-security", "-apps-security", "-infra-security"]
+
+[tiers.T3]
+origins = ["Ubuntu", "UbuntuESM", "UbuntuESMApps"]
+suites = ["{codename}", "{codename}-updates", "{codename}-backports",
+          "{codename}-apps-updates", "{codename}-infra-updates"]
+flag_suites = { "{codename}-backports" = "backports" }
+
+[tiers.T5]
+ppa_sites = ["ppa.launchpadcontent.net", "ppa.launchpad.net", "snapshot.ppa.launchpadcontent.net"]
+proposed_suites = ["{codename}-proposed"]
+
+# Impact rules (plan 04 section 6). First match wins per package; evaluated in order.
+[[impacts]]
+impact = "REBOOT"
+rule_id = "IMPACT.REBOOT.KERNEL"
+globs = ["linux-image-*", "linux-modules-*"]
+
+[[impacts]]
+impact = "REBOOT"
+rule_id = "IMPACT.REBOOT.FIRMWARE_PKG"
+globs = ["linux-firmware*", "nvidia-firmware-*"]
+
+[[impacts]]
+impact = "REBOOT"
+rule_id = "IMPACT.REBOOT.CORE"
+globs = ["dbus", "dbus-daemon", "dbus-broker"]
+
+[[impacts]]
+impact = "GPU_USERSPACE_MISMATCH"
+rule_id = "IMPACT.GPU.USERSPACE"
+globs = ["libnvidia-*", "nvidia-utils-*", "nvidia-compute-utils-*", "nvidia-kernel-common-*"]
+exclude_globs = ["libnvidia-container*"]
+note = "Loaded kernel module and userspace versions mismatch until reboot; NVML reports 'Driver/library version mismatch'."
+
+[[impacts]]
+impact = "CONTAINER_RESTART"
+rule_id = "IMPACT.CONTAINER"
+globs = ["docker-ce*", "containerd*", "runc", "nvidia-container-*", "libnvidia-container*"]
+
+[[impacts]]
+impact = "SESSION_RESTART"
+rule_id = "IMPACT.SESSION"
+globs = [
+  "gnome-shell*", "mutter*", "libmutter*", "gdm3", "xserver-xorg-core", "xwayland",
+  "pipewire*", "wireplumber", "mesa-*", "libgl1-mesa*", "libegl-mesa*", "libgbm*",
+  "libglx-mesa*",
+]
+only_when_not_headless = true
+
+[[impacts]]
+impact = "APP_RESTART"
+rule_id = "IMPACT.APP"
+globs = [
+  "google-chrome-*", "firefox", "brave-*", "windsurf", "cursor", "code", "devin-desktop",
+  "libwebkit2gtk-*", "libwebkitgtk-*", "libjavascriptcoregtk-*",
+]
+
+[[impacts]]
+impact = "PKG_MGMT_SELF"
+rule_id = "IMPACT.PKGMGMT"
+globs = ["apt", "apt-utils", "apt-transport-https", "libapt-pkg*", "dpkg", "python3-apt",
+         "debconf", "uptriage"]
+
+[[impacts]]
+impact = "SERVICE_RESTART"
+rule_id = "IMPACT.SERVICE.LIB"
+globs = ["libc6", "libssl3*", "openssl", "libsystemd0", "perl-base", "python3.*-minimal",
+         "systemd"]
