@@ -27,6 +27,7 @@
 | [UPT-REPO-005](./UPT-REPO-005-tr.md) | INFO | `/etc/apt` altında `.dpkg-dist`, `.dpkg-new` veya `.ucf-dist` uzantılı dosyalar var. |
 | [UPT-REPO-006](./UPT-REPO-006-tr.md) | INFO | Bekleyen bir güncelleme birden fazla depo sitesi tarafından sunuluyor. |
 | [UPT-REPO-007](./UPT-REPO-007-tr.md) | WARNING | Bir APT kaynağında `-proposed` suite etkin. |
+| [UPT-REL-001](./UPT-REL-001-tr.md) | INFO | Ubuntu bu sistemde sürüm yükseltmesi duyuruyor |
 | [UPT-APT-001](./UPT-APT-001-tr.md) | INFO | dpkg/APT ile tutulan (hold) paketler var. Tutulan bir paketin bekleyen güvenlik güncellemesi varsa bulgu WARNING olur. |
 | [UPT-APT-002](./UPT-APT-002-tr.md) | CRITICAL | `dpkg --audit` tamamlanmamış paket bildiriyor veya `apt-get check` (simülasyon) karşılanmamış bağımlılık bildiriyor. |
 | [UPT-APT-003](./UPT-APT-003-tr.md) | INFO | Ubuntu bazı bekleyen güncellemeleri kademeli dağıtımla (phasing) erteliyor. |

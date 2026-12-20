@@ -17,7 +17,7 @@ from uptriage.backends.vendor_ota import detect_track
 from uptriage.context import Config
 from uptriage.doctor import CHECKS, run_checks
 from uptriage.doctor.catalog import SPECS, doc_url
-from uptriage.doctor.checks import apt, drivers, kernels, repos, system
+from uptriage.doctor.checks import apt, drivers, kernels, release, repos, system
 from uptriage.doctor.inputs import DoctorInput, collect_input, read_dpkg_status
 from uptriage.model import (
     Action,
@@ -164,7 +164,7 @@ def test_reference_gx10_finding_set() -> None:
 
 
 def test_every_check_is_registered_and_cataloged() -> None:
-    modules = (drivers, kernels, repos, apt, system)
+    modules = (drivers, kernels, repos, release, apt, system)
     assert set(CHECKS) == {check for module in modules for check in module.CHECKS}
     assert all(doc_url(key).endswith(f"/docs/findings/{key}.md") for key in SPECS)
     docs = Path(__file__).resolve().parents[2] / "docs" / "findings"
@@ -421,3 +421,31 @@ def test_system_checks(gx10: Path) -> None:
     assert system.check_dashboard(_input(gx10, dashboard_present=False)) == []
     (gx10 / "sys/class/dmi/id/sys_vendor").write_text("NVIDIA\n")
     assert system.check_oem(_input(gx10)) == []
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        (None, None),
+        ("[DEFAULT]\nPrompt=never\n", None),
+        ("[DEFAULT]\nPrompt=lts\n", "Prompt=lts"),
+        ("[DEFAULT]\n# Prompt=never\nPrompt=normal\n", "Prompt=normal"),
+        ("[DEFAULT]\n", "no Prompt setting (Ubuntu defaults to lts)"),
+    ],
+)
+def test_release_upgrade_prompt_is_reported_not_changed(
+    gx10: Path, content: str | None, expected: str | None
+) -> None:
+    path = gx10 / "etc/update-manager/release-upgrades"
+    if content is not None:
+        _write(gx10, "/etc/update-manager/release-upgrades", content)
+    findings = release.check_release_prompt(_input(gx10))
+    if expected is None:
+        assert findings == []
+        return
+    assert findings[0].evidence == (
+        f"/etc/update-manager/release-upgrades: {expected}",
+        "DGX OS follows NVIDIA's OTA schedule, not Ubuntu's release schedule",
+    )
+    assert path.read_text() == content
+    assert "release-upgrade" not in findings[0].recommendation

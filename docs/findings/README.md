@@ -27,6 +27,7 @@
 | [UPT-REPO-005](./UPT-REPO-005.md) | INFO | Unmerged package configuration files under /etc/apt |
 | [UPT-REPO-006](./UPT-REPO-006.md) | INFO | The same update is offered by more than one repository |
 | [UPT-REPO-007](./UPT-REPO-007.md) | WARNING | The -proposed pocket is enabled |
+| [UPT-REL-001](./UPT-REL-001.md) | INFO | Ubuntu offers release upgrades on this system |
 | [UPT-APT-001](./UPT-APT-001.md) | INFO | Packages are held |
 | [UPT-APT-002](./UPT-APT-002.md) | CRITICAL | dpkg or APT reports an inconsistent package state |
 | [UPT-APT-003](./UPT-APT-003.md) | INFO | Updates are deferred by phasing |

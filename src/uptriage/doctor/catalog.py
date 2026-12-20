@@ -155,6 +155,13 @@ SPECS: dict[str, FindingSpec] = {
             "Disable -proposed unless you are testing pre-release updates.",
         ),
         FindingSpec(
+            "UPT-REL-001",
+            _INFO,
+            "Ubuntu offers release upgrades on this system",
+            "A release upgrade is your manual decision; uptriage never runs, schedules or "
+            "offers one. On DGX OS, wait until NVIDIA supports the new release.",
+        ),
+        FindingSpec(
             "UPT-APT-001",
             _INFO,
             "Packages are held",
