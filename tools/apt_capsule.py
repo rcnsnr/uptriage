@@ -167,6 +167,52 @@ def _read_bytes(fs: FsRoot, name: str, limit: int) -> bytes | None:
     return data
 
 
+# Symlinked capture paths are followed only when the chain ends inside these
+# trees. The common cases are keyrings linked into /usr/share/keyrings and
+# /etc/os-release, which Ubuntu links to /usr/lib/os-release. Anything else
+# (for example a sources file pointing at /etc/shadow) is skipped, because the
+# sanitizer only redacts known patterns, not arbitrary file content.
+SYMLINK_TARGET_PREFIXES = (
+    "/etc/apt/",
+    "/usr/share/keyrings/",
+    "/opt/nvidia/",
+    "/var/lib/apt/",
+    "/var/lib/dpkg/",
+)
+SYMLINK_TARGET_FILES = ("/usr/lib/os-release",)
+
+
+def _resolve_logical(fs: FsRoot, name: str, *, limit: int = 8) -> str | None:
+    """Follow a symlink chain as host-logical paths inside ``fs``; None on loops/errors."""
+    current = name
+    for _ in range(limit):
+        path = fs.path(current)
+        if not path.is_symlink():
+            return current
+        try:
+            raw = os.readlink(path)
+        except OSError:
+            return None
+        if raw.startswith("/"):
+            current = os.path.normpath(raw)
+        else:
+            current = os.path.normpath(os.path.join(os.path.dirname(current), raw))
+    return None
+
+
+def _read_capture(fs: FsRoot, name: str, limit: int, capsule: Capsule) -> bytes | None:
+    """Read one file for the capsule; symlink targets must stay in well-known trees."""
+    if fs.path(name).is_symlink():
+        target = _resolve_logical(fs, name)
+        allowed = target in SYMLINK_TARGET_FILES or (
+            target is not None and target.startswith(SYMLINK_TARGET_PREFIXES)
+        )
+        if not allowed:
+            capsule.skipped.append(f"{name}: symlink outside the captured trees")
+            return None
+    return _read_bytes(fs, name, limit)
+
+
 def _host_names(fs: FsRoot, patterns: Iterable[str]) -> Iterator[str]:
     for pattern in patterns:
         if "*" not in pattern:
@@ -203,7 +249,7 @@ def signed_by_paths(text: str) -> set[str]:
 
 def _collect_text(fs: FsRoot, capsule: Capsule, sanitizer: Sanitizer) -> None:
     for name in _host_names(fs, (*TEXT_FILES, *TEXT_PATTERNS)):
-        data = _read_bytes(fs, name, MAX_TEXT_BYTES)
+        data = _read_capture(fs, name, MAX_TEXT_BYTES, capsule)
         if data is None:
             continue
         text = data.decode("utf-8", errors="replace")
@@ -215,7 +261,7 @@ def _collect_text(fs: FsRoot, capsule: Capsule, sanitizer: Sanitizer) -> None:
             text = sanitizer.text(text)
         capsule.text[name] = text
     for name in _host_names(fs, (RECIPE_PATTERN,)):
-        data = _read_bytes(fs, name, MAX_RECIPE_BYTES)
+        data = _read_capture(fs, name, MAX_RECIPE_BYTES, capsule)
         if data is None:
             continue
         try:
@@ -232,7 +278,7 @@ def _collect_keyrings(fs: FsRoot, capsule: Capsule) -> None:
         if name.startswith("/etc/apt/sources.list"):
             referenced |= signed_by_paths(text)
     for name in sorted({*_host_names(fs, KEYRING_PATTERNS), *referenced}):
-        data = _read_bytes(fs, name, MAX_KEYRING_BYTES)
+        data = _read_capture(fs, name, MAX_KEYRING_BYTES, capsule)
         if data is None:
             continue
         if is_public_keyring(data):
@@ -448,21 +494,21 @@ def _entry_problem(path: Path, relative: str, sanitizer: Sanitizer) -> str | Non
 
 
 def _file_problem(path: Path, kind: str, sanitizer: Sanitizer) -> str | None:
+    if kind == "list":
+        return None  # public repository index files are kept unchanged (and can be large)
     data = path.read_bytes()
     if kind == "marker":
         return None if not data else "marker file is not empty"
     if kind == "keyring":
         return None if is_public_keyring(data) else "not an OpenPGP public keyring"
-    if kind == "sanitized":
-        text = data.decode("utf-8", errors="replace")
-        if path.suffix == ".json":
-            try:
-                value = json.loads(text)
-            except ValueError:
-                return "invalid JSON"
-            return None if value == sanitizer.json_data(value) else "needs sanitization"
-        return None if text == sanitizer.text(text) else "needs sanitization"
-    return None  # public repository index files are kept unchanged
+    text = data.decode("utf-8", errors="replace")
+    if path.suffix == ".json":
+        try:
+            value = json.loads(text)
+        except ValueError:
+            return "invalid JSON"
+        return None if value == sanitizer.json_data(value) else "needs sanitization"
+    return None if text == sanitizer.text(text) else "needs sanitization"
 
 
 def _tar_info(info: tarfile.TarInfo) -> tarfile.TarInfo:

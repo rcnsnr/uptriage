@@ -231,3 +231,52 @@ def test_place_replaces_apt_state_and_sets_architecture(tmp_path: Path) -> None:
     assert 'APT::Architecture "arm64";' in override
     assert 'APT::Architectures { "arm64"; "armhf"; };' in override
     assert "#clear APT::Update::Post-Invoke-Success;" in override
+
+
+def _link(host: Path, link: str, target: str) -> None:
+    path = host / link.lstrip("/")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists() and not path.is_symlink():
+        path.unlink()
+    path.symlink_to(target)
+
+
+def test_symlinks_into_known_trees_are_captured(tmp_path: Path) -> None:
+    host = build_host(tmp_path / "host")
+    # /etc/os-release is a symlink to ../usr/lib/os-release on real Ubuntu systems.
+    (host / "usr/lib").mkdir(parents=True, exist_ok=True)
+    (host / "usr/lib/os-release").write_text('ID=ubuntu\nVERSION_ID="24.04"\n')
+    os_release = host / "etc/os-release"
+    if os_release.exists():
+        os_release.unlink()
+    os_release.symlink_to("../usr/lib/os-release")
+    # trusted.gpg.d entries commonly link into /usr/share/keyrings.
+    (host / "usr/share/keyrings/linked.gpg").write_bytes(PUBLIC_KEY)
+    _link(host, "/etc/apt/trusted.gpg.d/linked.gpg", "../../../usr/share/keyrings/linked.gpg")
+    capsule = collect_capsule(FsRoot(host), Sanitizer(), with_lists=False)
+    assert "ID=ubuntu" in capsule.text["/etc/os-release"]
+    assert capsule.binary["/etc/apt/trusted.gpg.d/linked.gpg"] == PUBLIC_KEY
+    assert not any("symlink" in item for item in capsule.skipped)
+
+
+def test_symlinks_escaping_known_trees_are_skipped(tmp_path: Path) -> None:
+    host = build_host(tmp_path / "host")
+    secret = host / "etc/shadow"
+    secret.write_text("root:secret-hash:\n")
+    # Direct symlink outside the captured trees.
+    _link(host, "/etc/apt/sources.list.d/evil.list", "../../../etc/shadow")
+    # A chain that looks allowed at first but ends outside.
+    (host / "etc/apt/keyrings").mkdir(parents=True, exist_ok=True)
+    _link(host, "/etc/apt/keyrings/hop.gpg", "../../shadow")
+    _link(host, "/etc/apt/trusted.gpg.d/chained.gpg", "../keyrings/hop.gpg")
+    # A loop never resolves.
+    _link(host, "/etc/apt/trusted.gpg.d/loop.gpg", "loop.gpg")
+    capsule = collect_capsule(FsRoot(host), Sanitizer(), with_lists=False)
+    assert all("secret-hash" not in text for text in capsule.text.values())
+    assert b"secret-hash" not in b"".join(capsule.binary.values())
+    assert "/etc/apt/sources.list.d/evil.list" not in capsule.text
+    assert "/etc/apt/trusted.gpg.d/chained.gpg" not in capsule.binary
+    skipped = "\n".join(capsule.skipped)
+    assert "/etc/apt/sources.list.d/evil.list: symlink outside the captured trees" in skipped
+    assert "/etc/apt/trusted.gpg.d/chained.gpg: symlink outside the captured trees" in skipped
+    assert "/etc/apt/trusted.gpg.d/loop.gpg: symlink outside the captured trees" in skipped
