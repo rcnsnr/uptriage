@@ -18,6 +18,7 @@ from tools.sanitize import Sanitizer
 from uptriage.backends.system import FsRoot
 
 pytestmark = pytest.mark.sandbox
+GOLDEN = Path(__file__).resolve().parents[1] / "golden" / "capsule-scan-synthetic.json"
 SIMULATOR = Path(__file__).resolve().parents[2] / "tools" / "capsule_sim.py"
 
 
@@ -50,9 +51,14 @@ def test_synthetic_arm64_capsule_scans_without_emulation(work: Path) -> None:
     )
     assert result.returncode == 0, result.stderr
     report = json.loads(output.read_text())
-    assert report["host"]["profile_id"] == "gb10-dgxos"
-    updates = {update["name"]: update for update in report["updates"]}
-    assert updates[APP]["installed_version"] == "1.0"
-    assert updates[APP]["candidate_version"] == "2.0"
-    assert updates[APP]["arch"] == "arm64"
-    assert updates[APP]["rule_id"]
+    summary = {
+        "profile_id": report["host"]["profile_id"],
+        "planes": report["planes"],
+        "updates": [
+            {key: update[key] for key in ("name", "arch", "installed_version", "candidate_version")}
+            | {"tier": update["tier"], "rule_id": update["rule_id"]}
+            for update in report["updates"]
+        ],
+    }
+    assert APP == "uptriage-cs-app"
+    assert summary == json.loads(GOLDEN.read_text())

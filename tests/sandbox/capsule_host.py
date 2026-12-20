@@ -62,6 +62,8 @@ def build_repo(directory: Path, version: str = "2.0") -> None:
 def build_host(root: Path, *, repo_uri: str = "https://ports.example.test/ubuntu-ports") -> Path:
     """Create a host tree under ``root`` and return it."""
     shutil.copytree(GX10_ROOT, root, dirs_exist_ok=True)
+    for name in ("etc/apt", "var", "opt"):
+        shutil.rmtree(root / name, ignore_errors=True)
     _write(root / "etc/dgx-release", 'DGX_NAME="DGX Spark"\nDGX_SERIAL_NUMBER="ABCD1234"\n')
     _write(root / "var/lib/dpkg/status", STATUS)
     _write(root / "var/lib/dpkg/arch", "arm64\n")

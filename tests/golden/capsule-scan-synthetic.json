@@ -1,0 +1,19 @@
+{
+  "profile_id": "gb10-dgxos",
+  "planes": {
+    "apt": "ok",
+    "snap": "unimplemented",
+    "flatpak": "unimplemented",
+    "fwupd": "unimplemented"
+  },
+  "updates": [
+    {
+      "name": "uptriage-cs-app",
+      "arch": "arm64",
+      "installed_version": "1.0",
+      "candidate_version": "2.0",
+      "tier": "T4_THIRD_PARTY",
+      "rule_id": "TIER.T4.THIRD_PARTY"
+    }
+  ]
+}
