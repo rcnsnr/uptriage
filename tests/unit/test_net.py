@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import os
 import threading
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import ClassVar
 
 import pytest
 
-from uptriage.notify.http import post
+from uptriage.notify.http import post, read_secret
 from uptriage.util.net import SameHostRedirect, same_host_opener
 
 
@@ -55,6 +57,9 @@ class _Handler(BaseHTTPRequestHandler):
         elif self.path == "/same":
             self.send_response(307)
             self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/final")
+            self.end_headers()
+        elif self.path == "/error":
+            self.send_response(500)
             self.end_headers()
         else:
             self.send_response(200)
@@ -102,3 +107,36 @@ def test_opener_factory_builds_a_working_opener() -> None:
     assert any(isinstance(handler, SameHostRedirect) for handler in handlers)
     with pytest.raises(urllib.error.URLError):
         opener.open("http://127.0.0.1:1/unreachable", timeout=1)
+
+
+def test_post_succeeds_on_a_direct_answer(server: ThreadingHTTPServer) -> None:
+    url = f"http://127.0.0.1:{server.server_port}/final"
+    post(url, b"payload", {})
+    assert [path for _, path, _ in _Handler.log_entries] == ["/final"]
+
+
+def test_post_retries_and_raises_on_http_errors(server: ThreadingHTTPServer) -> None:
+    url = f"http://127.0.0.1:{server.server_port}/error"
+    with pytest.raises(OSError, match="HTTP 500"):
+        post(url, b"payload", {})
+    assert [path for _, path, _ in _Handler.log_entries] == ["/error", "/error"]
+
+
+def test_post_rejects_non_http_urls() -> None:
+    with pytest.raises(ValueError, match="http or https"):
+        post("file:///etc/passwd", b"payload", {})
+
+
+def test_post_raises_after_retries_on_connection_failure() -> None:
+    with pytest.raises(OSError):
+        post("http://127.0.0.1:1/unreachable", b"payload", {})
+
+
+def test_read_secret_refuses_an_unsafe_file_as_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "token"
+    target.write_text("secret")
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+    with pytest.raises(ValueError, match="not owned by root"):
+        read_secret(str(target))

@@ -193,3 +193,43 @@ sudo uptriage notify test
 Webhook yükü olayı, host profilini ve cihaz sınıfını ve tarama özetini taşır —
 asla paket listesini değil; hostname'i de yalnızca `include_hostname = true`
 iken.
+
+## Ansible ile birden çok cihaz
+
+Tasarım gereği merkezi bir filo sunucusu yoktur. Makine-okur çıktı ve kararlı
+çıkış kodları entegrasyon yüzeyidir: her host'tan `scan --format json` çıktısını
+toplayıp kendiniz birleştirirsiniz. Yeniden tarama yapmadan kaydedilmiş tarama
+durumunu toplayan bir Ansible örneği:
+
+```yaml
+- hosts: gpu_nodes
+  gather_facts: false
+  tasks:
+    - name: Kaydedilmiş uptriage taramasını JSON olarak üret
+      ansible.builtin.command: uptriage report --format json
+      register: uptriage_report
+      changed_when: false
+
+    - name: Raporları kontrolörde topla
+      ansible.builtin.copy:
+        content: "{{ uptriage_report.stdout }}"
+        dest: "collected/{{ inventory_hostname }}-uptriage.json"
+      delegate_to: localhost
+```
+
+`uptriage report` kaydedilmiş taramayı yeniden tarama yapmadan üretir ve okumak
+için root gerekmez; bu yüzden bu kalıp filonuzda asla iş tetiklemez — her
+cihazdaki systemd zamanlayıcısı durumu taze tutar. Henüz tarama yapmamış
+host'lar ilk görevde hata verir; boş bir toplama kabul edilebilirse
+`failed_when: false` ve bir `when` koşulu ekleyin.
+
+## NVIDIA Sync ve SSH tünelleri
+
+Ekransız GB10 cihazlarına genellikle SSH veya NVIDIA Sync ile erişilir.
+uptriage'in kendisi zaten kullanmakta olduğunuz erişimin ötesinde bir gelen
+bağlantı gerektirmez: zamanlayıcı yerelde tarar, bildirimler olayları dışarı
+iter ve MOTD sizi girişte karşılar. Üreticinin kendi güncelleme kanalı olan
+NVIDIA DGX Dashboard cihazın localhost 11000 portunda dinler ve NVIDIA Sync
+veya `ssh -L 11000:localhost:11000 <kullanıcı>@<spark-host>` gibi bir SSH
+tüneliyle ziyaret edilir; uptriage onu ikame etmez veya vekil olmaz — yalnızca
+Dashboard'a uğramanın zamanınıza değeceğini size söyler.

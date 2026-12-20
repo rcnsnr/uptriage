@@ -1,7 +1,8 @@
 # uptriage
 
-Review Ubuntu updates before touching your GPU stack. uptriage groups APT
-candidates by risk and previews the exact package changes on
+GPU-aware APT update triage for Ubuntu and Debian systems with NVIDIA or AMD
+GPUs. uptriage groups APT candidates by risk and previews the exact package
+changes before anything touches the GPU stack — first-class on
 **NVIDIA DGX Spark, ASUS Ascent GX10, and other NVIDIA GB10 systems** running
 DGX OS or Ubuntu.
 
@@ -19,7 +20,7 @@ in the TUI. Both screenshots use synthetic package data.
 
 ## Quick start
 
-Try **v0.2.1** on Ubuntu 24.04 or DGX OS with Python 3.12+ and system
+Try **v0.3.0** on Ubuntu 24.04 or DGX OS with Python 3.12+ and system
 `python3-apt`. This scan reads the local APT indexes and needs no root
 privileges.
 
@@ -48,7 +49,11 @@ NVIDIA module or pull driver packages from the wrong repository. Either can
 leave the GPU unusable after reboot. The vendor OTA channel and the Ubuntu
 archive also move on different schedules. uptriage helps you review those risks
 before changing the system. NVIDIA DGX Dashboard is the default channel for
-platform and vendor updates. Snap, Flatpak and fwupd support is planned.
+platform and vendor updates. Desktop and server Ubuntu/Debian systems with
+other NVIDIA or AMD GPUs face the same class of risk — a kernel without a
+matching module, or a driver pulled from the wrong repository — and uptriage
+classifies them read-only while hardware validation is pending. Snap, Flatpak
+and fwupd support is planned.
 
 ## Safe update workflow
 
@@ -91,19 +96,19 @@ Ubuntu 24.04-based DGX OS reference device.
 
 ## Install a release
 
-Download the [v0.2.1 `.deb`][v021-deb]. Download
-`requirements-tui.lock` and `SHA256SUMS` from the [v0.2.1 release page][v021-release]
+Download the [v0.3.0 `.deb`][v030-deb]. Download
+`requirements-tui.lock` and `SHA256SUMS` from the [v0.3.0 release page][v030-release]
 into the same directory. Verify the package and its checksum manifest.
 
-[v021-deb]: https://github.com/rcnsnr/uptriage/releases/download/v0.2.1/uptriage_0.2.1_all.deb
-[v021-release]: https://github.com/rcnsnr/uptriage/releases/tag/v0.2.1
+[v030-deb]: https://github.com/rcnsnr/uptriage/releases/download/v0.3.0/uptriage_0.3.0_all.deb
+[v030-release]: https://github.com/rcnsnr/uptriage/releases/tag/v0.3.0
 
 ```bash
-gh attestation verify uptriage_0.2.1_all.deb \
-  --repo rcnsnr/uptriage --source-ref refs/tags/v0.2.1 \
+gh attestation verify uptriage_0.3.0_all.deb \
+  --repo rcnsnr/uptriage --source-ref refs/tags/v0.3.0 \
   --signer-workflow rcnsnr/uptriage/.github/workflows/release.yml &&
   gh attestation verify SHA256SUMS \
-    --repo rcnsnr/uptriage --source-ref refs/tags/v0.2.1 \
+    --repo rcnsnr/uptriage --source-ref refs/tags/v0.3.0 \
     --signer-workflow rcnsnr/uptriage/.github/workflows/release.yml &&
   sha256sum --check SHA256SUMS
 ```
@@ -112,7 +117,7 @@ After verification, install the local package. It includes the TUI and uses the
 distribution's Python and `python3-apt`.
 
 ```bash
-sudo apt install ./uptriage_0.2.1_all.deb
+sudo apt install ./uptriage_0.3.0_all.deb
 uptriage --version
 ```
 
@@ -184,15 +189,29 @@ sandbox before relying on it for workloads.
 
 ## Supported devices
 
-| Device | Status |
+| System | Status |
 | --- | --- |
-| ASUS Ascent GX10 | Verified (reference device) |
-| NVIDIA DGX Spark Founders Edition | Expected to work — verification wanted |
-| Other GB10 OEM systems | Expected to work — verification wanted |
+| ASUS Ascent GX10 (GB10) | Verified — reference device |
+| NVIDIA DGX Spark Founders Edition | Expected — verification wanted |
+| Other GB10 OEM systems | Expected — verification wanted |
+| Ubuntu/Debian with another NVIDIA GPU | Hardware-unverified |
+| Ubuntu/Debian with an AMD GPU | Hardware-unverified |
 
-Running uptriage on a GB10 system? [Report your hardware and read-only scan
-result][hardware-feedback]. Share your device model, OS release, and uptriage
-version. Summarize the result and remove identifying details from excerpts.
+Automatic detection selects the matching profile — `gb10-dgxos` or
+`gb10-ubuntu` on GB10 systems, `ubuntu-nvidia` or `ubuntu-amd` elsewhere — and
+`uptriage profile` shows which one applied. Rows marked
+**hardware-unverified** are validated only with synthetic package data in the
+sandbox, not on real hardware; treat their results as advisory until community
+captures confirm them. On AMD systems the GPU packages
+themselves are never applied: plans containing them are blocked by the
+G-INSPECT-ONLY gate until hardware validation. Applying updates in any case
+requires automatic profile detection, and the safety gates revalidate every
+plan before installation.
+
+Running uptriage on one of these systems? [Report your hardware and read-only
+scan result][hardware-feedback]. Share your device model, OS release, and
+uptriage version. Summarize the result and remove identifying details from
+excerpts.
 
 [hardware-feedback]: https://github.com/rcnsnr/uptriage/issues/new?template=hardware-feedback.yml
 

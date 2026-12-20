@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0]
+
 ### Added
 
 - `uptriage doctor` reports read-only health and hygiene findings with evidence,
@@ -56,7 +58,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The text scan no longer says that applying updates is not implemented [A2]
-- Values that cannot be read are shown as "— (reason)" instead of "?" or "unknown" [A4]
+- Values that cannot be read are shown as "— (reason)" instead of "?"
+  or "unknown" [A4]
+- The wait signal's publication-date lookup keeps non-default mirror ports instead
+  of silently dropping them
+- `scan --planes` validates the multi-plane shape honestly: unknown or not yet
+  implemented planes fail at parse time instead of being ignored
+- `scan --write-state` no longer relaxes a pre-existing state directory an
+  administrator deliberately tightened
+- The scan service pulls in `network-online.target` instead of only ordering
+  after it, so the refresh is not wasted on a network that is not up yet
+
+### Security
+
+- Notification delivery never follows redirects, so a redirecting endpoint can
+  never receive the Authorization token or the payload, and plain-http channel
+  URLs outside loopback are warned about; the wait signal keeps following
+  redirects only within the original host
+- Secret files are enforced as documented when running as root: owned by root,
+  not writable by group or others, not accessible by other users; a violating
+  file is refused and the channel fails with a logged reason
+- The scan service is hardened for real with `ProtectSystem=strict` — the
+  earlier `ReadWritePaths` was inert without it — using `StateDirectory` for the
+  state directory; the packaging smoke test proves the sandbox in a container
+  running systemd
+- Capsule capture no longer follows symlinks outside the allowlisted trees, so
+  a linked sources entry or keyring cannot copy unrelated file contents into a
+  capsule; keyrings are validated by walking the whole OpenPGP packet chain, so
+  secret key material hidden behind a leading public-key packet is rejected
 
 ## [0.2.1]
 

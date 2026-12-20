@@ -190,3 +190,43 @@ sudo uptriage notify test
 The webhook payload carries the event, the host profile and device class, and
 the scan summary — never the package list, and the hostname only with
 `include_hostname = true`.
+
+## Several devices with Ansible
+
+There is no central fleet server by design. Machine-readable output and stable
+exit codes are the integration surface: collect `scan --format json` from each
+host and aggregate it yourself. An Ansible ad-hoc pattern that gathers the
+stored scan state without scanning again:
+
+```yaml
+- hosts: gpu_nodes
+  gather_facts: false
+  tasks:
+    - name: Render the stored uptriage scan as JSON
+      ansible.builtin.command: uptriage report --format json
+      register: uptriage_report
+      changed_when: false
+
+    - name: Collect the reports on the controller
+      ansible.builtin.copy:
+        content: "{{ uptriage_report.stdout }}"
+        dest: "collected/{{ inventory_hostname }}-uptriage.json"
+      delegate_to: localhost
+```
+
+`uptriage report` re-renders the stored scan without scanning again and needs
+no root for reading, so this pattern never triggers work on your fleet — the
+systemd timer on each device keeps the state fresh. Hosts that have not scanned
+yet fail the first task; add `failed_when: false` and a `when` condition if an
+empty collection is acceptable.
+
+## NVIDIA Sync and SSH tunnels
+
+Headless GB10 devices are typically reached over SSH or NVIDIA Sync. uptriage
+itself needs no inbound connectivity beyond what you already use: the timer
+scans locally, notifications push events out, and the MOTD greets you on login.
+NVIDIA DGX Dashboard — the vendor's own update channel — listens on the
+device's localhost port 11000 and is reached through NVIDIA Sync or an SSH
+tunnel such as `ssh -L 11000:localhost:11000 <user>@<spark-host>`; uptriage
+does not replace or proxy it, it only tells you when paying the Dashboard a
+visit is worth your time.

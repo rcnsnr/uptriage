@@ -36,7 +36,7 @@ Section: admin
 Priority: optional
 Homepage: https://github.com/rcnsnr/uptriage
 Depends: python3 (>= 3.12), python3-apt
-Description: GPU-aware update triage for NVIDIA GB10 systems
+Description: GPU-aware APT update triage for Ubuntu/Debian with NVIDIA or AMD GPUs
  Includes the Textual terminal interface and a scriptable APT scan and plan.
 """
 
