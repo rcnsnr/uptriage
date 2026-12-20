@@ -69,3 +69,102 @@ adları kararlıdır:
 | `uptriage_findings` | `severity` | Önem derecesine göre doctor bulguları |
 | `uptriage_last_scan_timestamp_seconds` | — | Son tarama zamanı |
 | `uptriage_scan_success` | — | APT düzlemi başarıyla tarandıysa 1 |
+
+## Paket listelerini yenileme
+
+`uptriage scan --refresh` taramadan önce `apt-get update` çalıştırır. Root
+gerektirir ve host'ta bir şey değiştiren tek tarama kipidir (`/var/lib/apt/lists`
+altındaki paket listeleri). Yenilemeden önce uptriage paket yöneticisi
+kilitlerini inceler:
+
+- Kilit doluysa (örneğin bir DGX Dashboard güncellemesi sürüyorsa): yenileme
+  atlanır, tarama mevcut listelerle yapılır, rapor `refresh.status =
+  "skipped-lock"` ve kilit sahibini kaydeder, çıkış kodu 23 olur.
+- `apt-get update` kendisi başarısız olursa (kırılgan bir yansı sık görülür):
+  tarama mevcut listelerle sürer ve rapor `refresh.status = "failed"` kaydeder.
+
+## Günlük tarama zamanlayıcısı
+
+Debian paketi bir systemd servisi ve zamanlayıcısıyla gelir; **varsayılan olarak
+devre dışıdır** (ADR-012). Açıkça etkinleştirin:
+
+```bash
+sudo uptriage timer enable scan
+sudo uptriage timer status scan
+sudo uptriage timer disable scan
+```
+
+Zamanlayıcı taramayı günde bir kez (bir saate kadar rastgele gecikmeyle)
+`uptriage scan --refresh --write-state --notify --quiet --exit-zero` olarak
+çalıştırır: listeleri yeniler, giriş mesajı ve metrikler için durumu kaydeder,
+yapılandırılmış bildirimleri gönderir. `--exit-zero`, "bekleyen güncelleme var"
+gibi bilgi amaçlı çıkış kodlarında birimin failed durumuna düşmesini engeller;
+tarama sağlığı journal'da ve `uptriage_scan_success` metriğinde görünür kalır.
+
+Zamanlayıcının taramasının listeleri yenileyip yenilemeyeceği yapılandırılabilir:
+
+```toml
+[scan]
+refresh_in_timer = true   # false: zamanlayıcı yalnızca mevcut listeleri tarar
+```
+
+Ayar yalnızca systemd altında geçerlidir; etkileşimli bir `scan --refresh` her
+zaman yeniler. Host'un kendi unattended-upgrades veya Dashboard yenileme
+düzeni iki durumda da el değmeden kalır.
+
+## Bildirimler
+
+`scan --notify` (root olarak) taramadan sonra bildirim olaylarını değerlendirir
+ve yeni olanları yapılandırılmış tüm kanallara gönderir. Gönderim sorunları
+günlüğe yazılır ve taramayı asla başarısız yapmaz.
+
+| Olay | Anlamı |
+| --- | --- |
+| `security` | Bekleyen yeni güvenlik güncellemeleri var |
+| `blocked` | Bloklayan bir güvenlik kapısı raporlandı |
+| `reboot-required` | Sistem yeniden başlatma gerektiriyor |
+| `reboot-reminder` | Bu yeniden başlatma `reboot_reminder_days` sonra hâlâ bekliyor |
+| `off-track-change` | Vendor OTA iz durumu değişti |
+| `verify-failed` | `uptriage verify` için ayrıldı (v0.4) |
+
+Tekrarlar bastırılır: bir olay ancak `min_interval_hours` sonra veya içeriği
+değiştiğinde hemen yeniden gönderilir. Kanallar `/etc/uptriage/config.toml`
+içinde yapılandırılır; gizli bilgiler root'a ait dosyalarda yaşar ve asla
+günlüğe yazılmaz. 10 saniyelik zaman aşımı ve bir yeniden deneme uygulanır.
+
+```toml
+[notify]
+events = ["security", "blocked", "reboot-required", "reboot-reminder", "off-track-change"]
+min_interval_hours = 24
+include_hostname = false        # hostname ancak true ise host'tan çıkar
+reboot_reminder_days = 3
+
+[notify.ntfy]                   # https://ntfy.sh veya kendi sunucunuz
+server = "https://ntfy.sh"
+topic = "uptriage-benim-host"   # uzun ve tahmin edilemez bir konu seçin
+token_file = "/etc/uptriage/ntfy-token"        # isteğe bağlı, korumalı konular için
+
+[notify.webhook]                # genel JSON POST
+url = "https://example.invalid/hook"
+headers_file = "/etc/uptriage/webhook-headers" # isteğe bağlı, satır başına bir "Ad: değer"
+
+[notify.email]
+method = "smtp"
+smtp_host = "smtp.example.invalid"
+smtp_port = 587
+starttls = true
+from = "uptriage@example.invalid"
+to = "ops@example.invalid"
+username = "uptriage"                            # isteğe bağlı
+password_file = "/etc/uptriage/smtp-password"    # username ile zorunlu
+```
+
+Yapılandırmayı sınayın (gizli dosyalar root'a ait olduğu için root olarak):
+
+```bash
+sudo uptriage notify test
+```
+
+Webhook yükü olayı, host profilini ve cihaz sınıfını ve tarama özetini taşır —
+asla paket listesini değil; hostname'i de yalnızca `include_hostname = true`
+iken.

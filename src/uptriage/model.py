@@ -316,6 +316,17 @@ class Finding:
 
 
 @dataclass(frozen=True, slots=True)
+class RefreshOutcome:
+    """Result of the `scan --refresh` list update (plan 05 T4.3); absent without `--refresh`."""
+
+    status: str  # ok | skipped-lock | skipped-config | failed
+    detail: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"status": self.status, "detail": self.detail}
+
+
+@dataclass(frozen=True, slots=True)
 class ScanReport:
     """Top-level scan result; serialized as report schema v1."""
 
@@ -329,6 +340,7 @@ class ScanReport:
     reboot_required: bool = False
     schema: str = field(default="uptriage.report/v1")
     simulation_notes: tuple[str, ...] = ()
+    refresh: RefreshOutcome | None = None
 
     def status_flags(self) -> list[str]:
         flags: list[str] = []
@@ -392,4 +404,5 @@ class ScanReport:
             "findings": [f.to_dict() for f in self.findings],
             "planes": dict(self.planes),
             "simulation_notes": list(self.simulation_notes),
+            "refresh": self.refresh.to_dict() if self.refresh else None,
         }

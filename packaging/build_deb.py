@@ -161,6 +161,10 @@ def _build(wheelhouse: Path, output_dir: Path) -> Path:
         (package / "DEBIAN/conffiles").write_text(
             "/etc/update-motd.d/88-uptriage\n", encoding="utf-8"
         )
+        units = package / "usr/lib/systemd/system"
+        units.mkdir(parents=True)
+        for unit in sorted((ROOT / "data/systemd").iterdir()):
+            shutil.copyfile(unit, units / unit.name)
         executables = {launcher, motd}
 
         docs = package / "usr/share/doc/uptriage"

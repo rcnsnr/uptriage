@@ -17,6 +17,8 @@ from uptriage.backends import gpu as gpu_backend
 from uptriage.backends import system as system_backend
 from uptriage.backends.apt_meta import PythonAptMetaSource
 from uptriage.backends.apt_sim import SimulationResult, simulate_dist_upgrade
+from uptriage.backends.dashboard import dashboard_update
+from uptriage.backends.locks import lock_holders
 from uptriage.backends.system import FsRoot
 from uptriage.backends.vendor_ota import detect_track
 from uptriage.context import RunContext
@@ -27,6 +29,7 @@ from uptriage.model import (
     Finding,
     HostSummary,
     PackageUpdate,
+    RefreshOutcome,
     ScanReport,
     Severity,
     TrackState,
@@ -39,6 +42,10 @@ from uptriage.util import log as log_util
 from uptriage.util.proc import RealRunner, Runner
 
 log = log_util.get("commands")
+
+
+def _is_root() -> bool:
+    return os.geteuid() == 0
 
 
 def _check_environment() -> None:
@@ -225,10 +232,6 @@ def gather_snapshot(args: argparse.Namespace, *, trusted_builtin: bool = False) 
     return ScanSnapshot(report, ctx, sysinfo, profile, meta, runner)
 
 
-def gather_scan(args: argparse.Namespace) -> ScanReport:
-    return gather_snapshot(args).report
-
-
 def _host_summary(
     sysinfo: system_backend.SystemInfo,
     gpu: gpu_backend.GpuInfo,
@@ -336,18 +339,52 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     return 20 if any(item.severity is Severity.CRITICAL for item in findings) else 0
 
 
+def _refresh_lists(context: RunContext) -> RefreshOutcome:
+    """`scan --refresh`: update the APT lists unless the lock is held (plan 05 T4.3).
+
+    The scan still proceeds with the existing lists when the refresh is skipped or
+    fails; the outcome is recorded in the report. Under systemd the timer service
+    is the caller, so `[scan] refresh_in_timer = false` skips the update there.
+    """
+    if os.environ.get("INVOCATION_ID") and not context.config.refresh_in_timer:
+        return RefreshOutcome("skipped-config", "scan.refresh_in_timer is false")
+    holders = lock_holders(FsRoot(context.root))
+    if holders is None:
+        return RefreshOutcome("skipped-lock", "cannot inspect package-manager locks")
+    if holders:
+        dashboard = dashboard_update(holders)
+        holder = dashboard or holders[0]
+        owner = " (DGX Dashboard update in progress)" if dashboard else ""
+        return RefreshOutcome("skipped-lock", f"{holder.path} held by PID {holder.pid}{owner}")
+    from uptriage.util.proc import refresh_apt_lists
+
+    result = refresh_apt_lists()
+    if result.returncode:
+        lines = (result.stderr.strip() or result.stdout.strip()).splitlines()
+        detail = lines[-1][:200] if lines else f"apt-get update exited {result.returncode}"
+        log.warning("apt-get update failed; scanning with the existing lists: %s", detail)
+        return RefreshOutcome("failed", detail)
+    return RefreshOutcome("ok")
+
+
 def cmd_scan(args: argparse.Namespace) -> int:
-    if args.write_state and os.geteuid() != 0:
-        raise PermissionRequired("writing the scan state requires root")
-    if args.with_doctor or args.write_state:
-        snapshot = gather_snapshot(args)
-        report = replace(snapshot.report, findings=gather_findings(snapshot))
-        report = _with_signals(report, snapshot.context, record=args.write_state)
-        if args.write_state:
-            _write_state(snapshot.context, report)
-    else:
-        snapshot = gather_snapshot(args)
-        report = _with_signals(snapshot.report, snapshot.context, record=False)
+    if (args.write_state or args.notify or args.refresh) and not _is_root():
+        raise PermissionRequired("state, notification and list refresh options require root")
+    refresh: RefreshOutcome | None = None
+    if args.refresh:
+        context = RunContext.create(Path(args.config) if args.config else None)
+        refresh = _refresh_lists(context)
+    snapshot = gather_snapshot(args)
+    report = snapshot.report
+    if args.with_doctor or args.write_state or args.notify:
+        report = replace(report, findings=gather_findings(snapshot))
+    report = _with_signals(report, snapshot.context, record=args.write_state)
+    if refresh is not None:
+        report = replace(report, refresh=refresh)
+    if args.write_state:
+        _write_state(snapshot.context, report)
+    if args.notify:
+        _notify(snapshot.context, report)
     from uptriage.report import json_out, text
 
     if args.tier:
@@ -362,7 +399,10 @@ def cmd_scan(args: argparse.Namespace) -> int:
         sys.stdout.write(json_out.render(report_view))
     else:
         sys.stdout.write(text.render(report_view, color=args.color))
-    return report.exit_code()
+    code = report.exit_code()
+    if refresh is not None and refresh.status == "skipped-lock":
+        code = max(code, 23)
+    return code
 
 
 def _with_signals(
@@ -398,6 +438,73 @@ def _with_signals(
             now=now,
         )
     return replace(report, updates=updates)
+
+
+def _notify(context: RunContext, report: ScanReport) -> None:
+    from uptriage import notify
+    from uptriage.report.state import state_directory
+
+    settings = notify.NotifySettings.from_config(context.config.raw)
+    channels = notify.build_channels(settings)
+    if not channels:
+        log.warning("--notify was given but no notification channel is configured")
+        return
+    directory = state_directory(FsRoot(context.root).path(context.config.report_state_dir))
+    notify.dispatch(report, channels, settings, directory)
+
+
+def cmd_notify(args: argparse.Namespace) -> int:
+    """`notify test`: send one message to every configured channel and report each result."""
+    from uptriage import notify
+
+    if not _is_root():
+        raise PermissionRequired("notify test reads root-owned secret files; run it as root")
+    context = RunContext.create(Path(args.config) if args.config else None)
+    settings = notify.NotifySettings.from_config(context.config.raw)
+    channels = notify.build_channels(settings)
+    if not channels:
+        print("uptriage: no notification channel is configured", file=sys.stderr)
+        return 1
+    report = ScanReport(
+        __version__,
+        datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        HostSummary("test", "test", "", "", ""),
+    )
+    event = notify.Event("test", "uptriage test notification", "This is a test message.", "t")
+    failed = 0
+    for channel in channels:
+        try:
+            channel.send(event, report, hostname=None)
+            print(f"{channel.name}: sent")
+        except (OSError, ValueError) as exc:
+            failed += 1
+            print(f"{channel.name}: failed ({exc})", file=sys.stderr)
+    return 1 if failed else 0
+
+
+def cmd_timer(args: argparse.Namespace) -> int:
+    return run_timer(args)
+
+
+def run_timer(args: argparse.Namespace, runner: Runner | None = None) -> int:
+    """`timer enable|disable|status scan`; the packaged timers are never enabled by default."""
+    from uptriage.util.proc import UPTRIAGE_TIMERS, change_timer
+
+    unit = UPTRIAGE_TIMERS[args.name]
+    if args.action == "status":
+        runner = runner or RealRunner()
+        states = {}
+        for query in ("is-enabled", "is-active"):
+            result = runner.run(["/usr/bin/systemctl", query, "--", unit], timeout=10)
+            states[query] = result.stdout.strip() or ("unknown" if result.returncode else "")
+        print(f"{unit}: {states['is-enabled']}, {states['is-active']}")
+        return 0
+    result = change_timer(args.action, unit, runner=runner)
+    if result.returncode:
+        print(f"uptriage: systemctl {args.action} failed: {result.stderr.strip()}", file=sys.stderr)
+        return 1
+    print(f"{unit}: {args.action}d")
+    return 0
 
 
 def _write_state(context: RunContext, report: ScanReport) -> None:

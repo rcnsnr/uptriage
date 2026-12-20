@@ -19,6 +19,7 @@ class Config:
 
     profile: str = "auto"
     planes: tuple[str, ...] = ("apt", "snap", "flatpak", "fwupd")
+    refresh_in_timer: bool = True
     cluster: bool = False
     apply_tiers: tuple[str, ...] = ("security", "updates", "third-party")
     include_vendor: bool = False
@@ -81,6 +82,7 @@ class Config:
             planes=_str_list(
                 scan.get("planes", ["apt", "snap", "flatpak", "fwupd"]), "scan.planes"
             ),
+            refresh_in_timer=scan.get("refresh_in_timer", True) is not False,
             cluster=bool(policy.get("cluster", False)),
             apply_tiers=_str_list(
                 policy.get("apply_tiers", ["security", "updates", "third-party"]),

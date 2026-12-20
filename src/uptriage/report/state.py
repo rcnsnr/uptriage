@@ -25,6 +25,7 @@ from uptriage.model import (
     Origin,
     PackageUpdate,
     Plane,
+    RefreshOutcome,
     ScanReport,
     Severity,
     Tier,
@@ -126,6 +127,12 @@ def _finding(data: dict[str, Any]) -> Finding:
     )
 
 
+def _refresh(data: Any) -> RefreshOutcome | None:
+    if not isinstance(data, dict) or not data.get("status"):
+        return None
+    return RefreshOutcome(str(data["status"]), str(data.get("detail", "")))
+
+
 def report_from_dict(data: Any) -> ScanReport:
     """Rebuild a ScanReport from schema v1 JSON; raises ValueError when malformed."""
     try:
@@ -141,6 +148,7 @@ def report_from_dict(data: Any) -> ScanReport:
             planes=tuple((str(k), str(v)) for k, v in data.get("planes", {}).items()),
             reboot_required=bool(data.get("summary", {}).get("reboot_required", False)),
             simulation_notes=tuple(str(note) for note in data.get("simulation_notes", [])),
+            refresh=_refresh(data.get("refresh")),
         )
     except (KeyError, TypeError, AttributeError) as exc:
         raise ValueError(f"malformed state: {exc}") from exc

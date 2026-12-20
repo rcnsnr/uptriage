@@ -26,6 +26,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   G-FW-KNOWNBAD (firmware releases listed with public sources in
   `known_bad_firmware.toml`, first entry `linux-firmware 20251125` / MES 0x83 on gfx1151);
   the AMD doctor finding also flags a currently loaded known-bad MES version [B4]
+- `scan --refresh` refreshes the APT lists before scanning (the only scan mode that
+  writes anything): the package lock is inspected first, a held lock skips the refresh,
+  records it in the report and exits 23; under systemd `[scan] refresh_in_timer`
+  controls whether the refresh happens [B7]
+- Notifications for headless hosts (plan 05 T4.2): `scan --notify` sends new events
+  (security, blocked gates, reboot required/pending reminder, vendor track changes) to
+  configured ntfy topics, generic JSON webhooks or e-mail via SMTP/STARTTLS; repeats are
+  suppressed per event and content, delivery failures never fail the scan, secrets are
+  read from root-owned files, and the hostname only leaves the host when
+  `include_hostname = true`; `sudo uptriage notify test` verifies the configuration [B7]
+- The package ships a systemd service and daily scan timer, disabled by default
+  (ADR-012) and managed with `uptriage timer enable|disable|status scan` (docs/headless.md) [B7]
 - Wait signal (ADR-026): scans record when this host first saw each update candidate and
   show it in JSON and `explain`; with `[signals] online = true` (default off) the
   repository publication date and optionally NVIDIA forum topic counts are added, only

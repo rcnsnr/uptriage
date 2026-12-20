@@ -68,3 +68,102 @@ Metric names are stable:
 | `uptriage_findings` | `severity` | Doctor findings per severity |
 | `uptriage_last_scan_timestamp_seconds` | — | Time of the last scan |
 | `uptriage_scan_success` | — | 1 when the APT plane was scanned successfully |
+
+## Refresh the package lists
+
+`uptriage scan --refresh` runs `apt-get update` before scanning. It requires
+root and is the only scan mode that changes anything on the host (the package
+lists under `/var/lib/apt/lists`). Before refreshing, uptriage inspects the
+package-manager locks:
+
+- Lock held (for example a DGX Dashboard update in progress): the refresh is
+  skipped, the scan proceeds with the existing lists, the report records
+  `refresh.status = "skipped-lock"` with the holder, and the exit code is 23.
+- `apt-get update` itself fails (a flaky mirror is common): the scan proceeds
+  with the existing lists and the report records `refresh.status = "failed"`.
+
+## Daily scan timer
+
+The Debian package ships a systemd service and timer, **disabled by default**
+(ADR-012). Enable them explicitly:
+
+```bash
+sudo uptriage timer enable scan
+sudo uptriage timer status scan
+sudo uptriage timer disable scan
+```
+
+The timer runs the scan once a day (with up to one hour of random delay) as
+`uptriage scan --refresh --write-state --notify --quiet --exit-zero`: refresh
+the lists, store the state for the login message and metrics, send configured
+notifications. `--exit-zero` keeps the unit from entering the failed state on
+informational exit codes such as "updates pending"; scan health is still
+visible in the journal and in the `uptriage_scan_success` metric.
+
+Whether the timer's scan refreshes the package lists is configurable:
+
+```toml
+[scan]
+refresh_in_timer = true   # false: the timer scans the existing lists only
+```
+
+The setting only applies inside systemd; an interactive `scan --refresh`
+always refreshes. The host's own unattended-upgrades or Dashboard refresh
+cadence is untouched either way.
+
+## Notifications
+
+`scan --notify` (as root) evaluates the notification events after the scan and
+delivers the new ones to every configured channel. Delivery problems are
+logged and never fail the scan.
+
+| Event | Meaning |
+| --- | --- |
+| `security` | New security updates are pending |
+| `blocked` | A blocking safety gate was reported |
+| `reboot-required` | The system requires a reboot |
+| `reboot-reminder` | That reboot is still pending after `reboot_reminder_days` |
+| `off-track-change` | The vendor OTA track state changed |
+| `verify-failed` | Reserved for `uptriage verify` (v0.4) |
+
+Repeats are suppressed: an event is sent again only after
+`min_interval_hours`, or immediately when its content changes. Channels are
+configured in `/etc/uptriage/config.toml`; secrets live in root-owned files
+and are never logged. A 10 second timeout with one retry applies.
+
+```toml
+[notify]
+events = ["security", "blocked", "reboot-required", "reboot-reminder", "off-track-change"]
+min_interval_hours = 24
+include_hostname = false        # the hostname leaves the host only when true
+reboot_reminder_days = 3
+
+[notify.ntfy]                   # https://ntfy.sh or a self-hosted server
+server = "https://ntfy.sh"
+topic = "uptriage-my-host"      # pick a long, unguessable topic
+token_file = "/etc/uptriage/ntfy-token"        # optional, for protected topics
+
+[notify.webhook]                # generic JSON POST
+url = "https://example.invalid/hook"
+headers_file = "/etc/uptriage/webhook-headers" # optional, one "Name: value" per line
+
+[notify.email]
+method = "smtp"
+smtp_host = "smtp.example.invalid"
+smtp_port = 587
+starttls = true
+from = "uptriage@example.invalid"
+to = "ops@example.invalid"
+username = "uptriage"                            # optional
+password_file = "/etc/uptriage/smtp-password"    # required with username
+```
+
+Test the configuration (as root, because the secret files are root-owned):
+
+```bash
+sudo uptriage notify test
+```
+
+The webhook payload carries the event, the host profile and device class, and
+the scan summary — never the package list, and the hostname only with
+`include_hostname = true`.

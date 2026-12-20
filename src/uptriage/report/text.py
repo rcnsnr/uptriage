@@ -161,6 +161,11 @@ def render(report: ScanReport, *, color: str = "auto", tier_filter: set[str] | N
         + (f" — flags: {', '.join(flags)}" if flags else " — nothing pending")
     )
     lines.extend(f"  {note}" for note in report.simulation_notes)
+    if report.refresh is not None and report.refresh.status != "ok":
+        detail = f" — {report.refresh.detail}" if report.refresh.detail else ""
+        lines.append(
+            f"  list refresh {report.refresh.status}{detail}; results use the existing lists"
+        )
     if summary["total"]:
         lines.append(
             f"{c['dim']}next: uptriage explain <package> for details; "

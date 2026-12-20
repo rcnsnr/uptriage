@@ -117,9 +117,14 @@ _DPKG_SOURCE_PATH = re.compile(
 )
 _SYSTEMCTL_UNIT_QUERIES = {
     ("is-active",),
+    ("is-enabled",),
     ("show", "--property=LoadState", "--property=ActiveState", "--"),
 }
-_SYSTEMD_SERVICE = re.compile(r"[A-Za-z0-9_.@][A-Za-z0-9_.@:-]*\.service")
+_SYSTEMD_SERVICE = re.compile(r"[A-Za-z0-9_.@][A-Za-z0-9_.@:-]*\.(?:service|timer)")
+UPTRIAGE_TIMERS = {
+    "scan": "uptriage-scan.timer",
+}
+_TIMER_ACTIONS = {"enable": ("enable", "--now"), "disable": ("disable", "--now")}
 _EXACT_QUERIES = {
     DPKG_INVENTORY,
     DPKG_SELECTIONS,
@@ -285,3 +290,47 @@ def apply_apt(
         timeout=timeout,
         env=_APT_APPLY_ENV,
     )
+
+
+APT_UPDATE = (
+    "/usr/bin/apt-get",
+    "-o",
+    "DPkg::Lock::Timeout=60",
+    "-o",
+    "Acquire::Retries=3",
+    "update",
+)
+
+
+def refresh_apt_lists(*, timeout: float = 300) -> ProcResult:
+    """Run `apt-get update`; only ever invoked by an explicit `--refresh` (plan 03 section 6.2)."""
+    if os.geteuid() != 0:
+        raise PermissionRequired("refreshing the APT package lists requires root")
+    sandbox = os.environ.get("UPTRIAGE_TEST_SANDBOX") == "1"
+    if ("PYTEST_CURRENT_TEST" in os.environ or sandbox) and not (
+        sandbox and _has_container_marker()
+    ):
+        raise PermissionError(
+            "testing an APT refresh requires UPTRIAGE_TEST_SANDBOX=1 in a container"
+        )
+    return _execute(APT_UPDATE, timeout=timeout, env=BASE_ENV)
+
+
+def change_timer(action: str, timer: str, *, runner: Runner | None = None) -> ProcResult:
+    """Enable or disable one of uptriage's own timers; only called for an explicit user request."""
+    if os.geteuid() != 0:
+        raise PermissionRequired("changing an uptriage timer requires root")
+    sandbox = os.environ.get("UPTRIAGE_TEST_SANDBOX") == "1"
+    if runner is None and (
+        ("PYTEST_CURRENT_TEST" in os.environ or sandbox)
+        and not (sandbox and _has_container_marker())
+    ):
+        raise PermissionError(
+            "testing timer changes requires UPTRIAGE_TEST_SANDBOX=1 in a container"
+        )
+    if action not in _TIMER_ACTIONS or timer not in UPTRIAGE_TIMERS.values():
+        raise ValueError("unsupported timer action")
+    argv = ("/usr/bin/systemctl", *_TIMER_ACTIONS[action], "--", timer)
+    if runner is not None:
+        return runner.run(argv, timeout=30)
+    return _execute(argv, timeout=30)

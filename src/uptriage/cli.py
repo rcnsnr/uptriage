@@ -51,6 +51,8 @@ def build_parser() -> argparse.ArgumentParser:
         tier=None,
         with_doctor=False,
         write_state=False,
+        notify=False,
+        refresh=False,
         color="auto",
         exit_zero=False,
         verbose=False,
@@ -86,10 +88,25 @@ def build_parser() -> argparse.ArgumentParser:
         "--with-doctor", action="store_true", help="include doctor findings in the report"
     )
     p_scan.add_argument(
+        "--refresh",
+        action="store_true",
+        help="run apt-get update first, unless the package lock is held (requires root)",
+    )
+    p_scan.add_argument(
         "--write-state",
         action="store_true",
         help="store the report, doctor findings, MOTD and metrics for headless use (root)",
     )
+    p_scan.add_argument(
+        "--notify", action="store_true", help="send configured notifications for new events (root)"
+    )
+    p_notify = sub.add_parser("notify", parents=[common], help="notification utilities")
+    p_notify.add_argument("action", choices=["test"], help="send a test message to every channel")
+    p_timer = sub.add_parser(
+        "timer", parents=[common], help="enable, disable or show an uptriage systemd timer"
+    )
+    p_timer.add_argument("action", choices=["enable", "disable", "status"])
+    p_timer.add_argument("name", choices=["scan"], help="timer to manage")
     p_report = sub.add_parser(
         "report",
         parents=[_common()],
@@ -154,7 +171,17 @@ def _plan_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def _dispatch(args: argparse.Namespace) -> int:
-    if args.command in {"scan", "doctor", "report", "status", "explain", "profile", "preboot"}:
+    if args.command in {
+        "scan",
+        "doctor",
+        "report",
+        "status",
+        "notify",
+        "timer",
+        "explain",
+        "profile",
+        "preboot",
+    }:
         from uptriage import commands
 
         discovery = {
@@ -162,6 +189,8 @@ def _dispatch(args: argparse.Namespace) -> int:
             "doctor": commands.cmd_doctor,
             "report": commands.cmd_report,
             "status": commands.cmd_status,
+            "notify": commands.cmd_notify,
+            "timer": commands.cmd_timer,
             "explain": commands.cmd_explain,
             "profile": commands.cmd_profile,
             "preboot": commands.cmd_preboot,
