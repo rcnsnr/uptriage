@@ -128,7 +128,7 @@ def test_state_directory_permissions(tmp_path: Path) -> None:
     assert stat.S_IMODE(created.stat().st_mode) == 0o755
     created.chmod(0o700)
     state_directory(created)
-    assert stat.S_IMODE(created.stat().st_mode) == 0o755
+    assert stat.S_IMODE(created.stat().st_mode) == 0o700
     created.chmod(0o775)
     with pytest.raises(GateBlocked, match="unsafe state directory"):
         state_directory(created)

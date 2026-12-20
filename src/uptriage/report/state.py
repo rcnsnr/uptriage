@@ -170,13 +170,16 @@ def atomic_write(path: Path, text: str, *, mode: int = 0o644) -> None:
 
 
 def state_directory(path: Path) -> Path:
-    """Create or reuse a state directory owned by this user and readable by others."""
+    """Create or reuse a state directory owned by this user.
+
+    Directories uptriage creates are world-readable (0755) so unprivileged
+    `uptriage status` and the MOTD can read them; a pre-existing directory the
+    administrator tightened deliberately (e.g. 0700) is left untouched.
+    """
     path.mkdir(mode=0o755, parents=True, exist_ok=True)
     info = path.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o022:
         raise GateBlocked(f"unsafe state directory {path}")
-    if stat.S_IMODE(info.st_mode) != 0o755:  # noqa: PLR2004
-        path.chmod(0o755)
     return path
 
 
