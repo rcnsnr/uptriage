@@ -4,9 +4,19 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from uptriage.model import Classification, GateResult, HostSummary, Severity, Tier, TrackState
+from uptriage.model import (
+    Classification,
+    GateResult,
+    HostSummary,
+    PackageUpdate,
+    Severity,
+    Tier,
+    TrackState,
+)
 from uptriage.policy.matchers import is_dkms_package, kernel_version_of, package_branch
-from uptriage.profiles import Profile
+from uptriage.profiles import Profile, matches_any
+
+INSPECT_ONLY_RULE = "RULE.GPU.INSPECT_ONLY"
 
 _FIRST_CDMM_BRANCH = 615
 
@@ -21,6 +31,22 @@ def blocking_gate(
         subjects,
         reason,
         remediation,
+    )
+
+
+def inspect_only(update: PackageUpdate, profile: Profile) -> bool:
+    """Packages a profile reports but never applies (ADR-025: AMD is read-only first)."""
+    gpu = profile.gpu
+    name = update.name.split(":", 1)[0]
+    return matches_any(name, gpu.inspect_only_globs) is not None or any(
+        origin.site in gpu.inspect_only_sites for origin in update.origins if origin.site
+    )
+
+
+def inspect_only_reason(profile: Profile) -> str:
+    return (
+        f"{INSPECT_ONLY_RULE}: {profile.gpu.vendor.upper()} GPU packages are inspect-only "
+        "until hardware validation (ADR-025)."
     )
 
 
@@ -175,6 +201,15 @@ def evaluate_batch(
 ) -> tuple[tuple[GateResult, ...], int | None]:
     gpu_gates, targets = _gpu_gates(items, host, profile, allow_branch_change=allow_branch_change)
     gates = list(gpu_gates)
+    if held := tuple(item.update.name for item in items if inspect_only(item.update, profile)):
+        gates.append(
+            blocking_gate(
+                "G-INSPECT-ONLY",
+                held,
+                inspect_only_reason(profile),
+                "Update these packages yourself after checking vendor guidance.",
+            )
+        )
     if includes_platform:
         if any(gate.gate_id == "G-BRANCH" and gate.blocking for gate in gpu_gates):
             targets = frozenset()

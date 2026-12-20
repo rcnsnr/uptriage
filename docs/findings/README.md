@@ -15,6 +15,7 @@
 | [UPT-DRV-007](./UPT-DRV-007.md) | WARNING | Driver packages from more than one NVIDIA branch are installed |
 | [UPT-DRV-008](./UPT-DRV-008.md) | CRITICAL | No NVIDIA kernel module is loaded |
 | [UPT-SB-001](./UPT-SB-001.md) | WARNING | Secure Boot may reject the DKMS-built NVIDIA module |
+| [UPT-AMD-001](./UPT-AMD-001.md) | INFO | AMD GPU firmware versions (read-only support) |
 | [UPT-KRN-001](./UPT-KRN-001.md) | WARNING | Installed kernels lack a matching NVIDIA module |
 | [UPT-KRN-002](./UPT-KRN-002.md) | INFO | The default boot kernel differs from the running kernel |
 | [UPT-KRN-003](./UPT-KRN-003.md) | WARNING | No backup kernel has a matching NVIDIA module |

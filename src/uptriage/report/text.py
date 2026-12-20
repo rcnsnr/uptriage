@@ -70,6 +70,8 @@ def _host_lines(host: HostSummary) -> list[str]:
         driver = host.driver_version
         if host.driver_branch:
             driver += f" (branch {host.driver_branch}, {host.driver_source})"
+    elif host.device_class == "amd":
+        driver = "amdgpu (in-kernel; versions in `uptriage doctor`)"
     else:
         driver = unavailable("no loaded NVIDIA module reported")
     session = {

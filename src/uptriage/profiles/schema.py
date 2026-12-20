@@ -48,6 +48,8 @@ _FIELDS: dict[str, dict[str, Any]] = {
         "module_name": str,
         "pci_vendor": str,
         "require_module": bool,
+        "inspect_only_globs": list[str],
+        "inspect_only_sites": list[str],
     },
     "vendor_ota": {"metadata_dir": str, "recipe_glob": str, "torn_threshold_pct": int},
     "dashboard": {"admin_unit": str, "admin_exe": str},

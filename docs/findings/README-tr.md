@@ -15,6 +15,7 @@
 | [UPT-DRV-007](./UPT-DRV-007-tr.md) | WARNING | Birden fazla dalın geçiş olmayan `nvidia-driver-<N>` veya `libnvidia-compute-<N>` paketleri kurulu. |
 | [UPT-DRV-008](./UPT-DRV-008-tr.md) | CRITICAL | Sistemde NVIDIA sürücüsü çalışmalı (GB10 profili veya NVIDIA PCI aygıtı) ama yüklü NVIDIA modülü yok. |
 | [UPT-SB-001](./UPT-SB-001-tr.md) | WARNING | Secure Boot açık ve DKMS imza anahtarının kaydı doğrulanamıyor |
+| [UPT-AMD-001](./UPT-AMD-001-tr.md) | INFO | AMD GPU firmware sürümleri (salt okunur destek) |
 | [UPT-KRN-001](./UPT-KRN-001-tr.md) | WARNING | Kurulu çekirdeklerde NVIDIA modülü yok ya da çalışan sürücüden farklı bir dalın modülü var. Varsayılan açılış çekirdeği etkileniyorsa bulgu CRITICAL olur. |
 | [UPT-KRN-002](./UPT-KRN-002-tr.md) | INFO | GRUB'un varsayılan olarak açtığı çekirdek, çalışan çekirdek değil. |
 | [UPT-KRN-003](./UPT-KRN-003-tr.md) | WARNING | Çalışan çekirdek dışında hiçbir kurulu çekirdekte çalışan dalın NVIDIA modülü yok. |

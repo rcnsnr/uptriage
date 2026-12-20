@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ubuntu-nvidia` profile (hardware-unverified): generic/HWE kernel module checks,
   proprietary and open module flavors, DKMS installs, and the UPT-SB-001 Secure Boot
   finding for DKMS modules whose signing key is not enrolled [B2]
+- Read-only AMD support (ADR-025, hardware-unverified): the `ubuntu-amd` profile
+  classifies `linux-firmware`, `amdgpu-dkms` and `repo.radeon.com` packages, keeps them
+  out of every plan with the G-INSPECT-ONLY gate, and the doctor reports amdgpu firmware
+  versions (UPT-AMD-001) [B3]
 - Headless, read-only outputs: `scan --write-state` stores the report, doctor findings,
   a MOTD summary and optional Prometheus metrics atomically; `uptriage report` and
   `uptriage status` read them without scanning; the package installs a silent-by-default

@@ -83,6 +83,13 @@ SPECS: dict[str, FindingSpec] = {
             "Ubuntu's signed prebuilt modules.",
         ),
         FindingSpec(
+            "UPT-AMD-001",
+            _INFO,
+            "AMD GPU firmware versions (read-only support)",
+            "Check firmware against known regressions before updating linux-firmware; uptriage "
+            "does not apply AMD GPU packages yet (ADR-025).",
+        ),
+        FindingSpec(
             "UPT-KRN-001",
             _WARN,
             "Installed kernels lack a matching NVIDIA module",

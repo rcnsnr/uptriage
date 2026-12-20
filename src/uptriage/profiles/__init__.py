@@ -21,7 +21,13 @@ from uptriage.backends.system import SystemInfo
 from uptriage.errors import ConfigError
 from uptriage.profiles.schema import validate
 
-BUILTIN_ORDER = ("gb10-dgxos", "gb10-ubuntu", "ubuntu-nvidia", "generic")  # most specific first
+BUILTIN_ORDER = (
+    "gb10-dgxos",
+    "gb10-ubuntu",
+    "ubuntu-nvidia",
+    "ubuntu-amd",
+    "generic",
+)  # most specific first
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +60,8 @@ class GpuStack:
     module_name: str | None = None  # kernel module file stem, e.g. "nvidia" or "amdgpu"
     pci_vendor: str | None = None  # PCI vendor ID, e.g. "0x10de"
     require_module: bool = False  # boot kernels must carry the GPU module
+    inspect_only_globs: tuple[str, ...] = ()  # reported and planned, never applied (ADR-025)
+    inspect_only_sites: tuple[str, ...] = ()
 
     @staticmethod
     def from_table(table: dict[str, Any]) -> GpuStack:
@@ -63,6 +71,8 @@ class GpuStack:
             module_name=table.get("module_name"),
             pci_vendor=table.get("pci_vendor"),
             require_module=table.get("require_module", False),
+            inspect_only_globs=tuple(table.get("inspect_only_globs", ())),
+            inspect_only_sites=tuple(table.get("inspect_only_sites", ())),
         )
 
 

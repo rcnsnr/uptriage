@@ -17,7 +17,16 @@ from uptriage.backends.vendor_ota import detect_track
 from uptriage.context import Config
 from uptriage.doctor import CHECKS, run_checks
 from uptriage.doctor.catalog import SPECS, doc_url
-from uptriage.doctor.checks import apt, drivers, kernels, release, repos, secureboot, system
+from uptriage.doctor.checks import (
+    amd,
+    apt,
+    drivers,
+    kernels,
+    release,
+    repos,
+    secureboot,
+    system,
+)
 from uptriage.doctor.inputs import DoctorInput, collect_input, read_dpkg_status
 from uptriage.model import (
     Action,
@@ -164,7 +173,7 @@ def test_reference_gx10_finding_set() -> None:
 
 
 def test_every_check_is_registered_and_cataloged() -> None:
-    modules = (drivers, secureboot, kernels, repos, release, apt, system)
+    modules = (drivers, secureboot, amd, kernels, repos, release, apt, system)
     assert set(CHECKS) == {check for module in modules for check in module.CHECKS}
     assert all(doc_url(key).endswith(f"/docs/findings/{key}.md") for key in SPECS)
     docs = Path(__file__).resolve().parents[2] / "docs" / "findings"

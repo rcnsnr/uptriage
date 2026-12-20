@@ -25,7 +25,12 @@ from uptriage.model import (
     Tier,
 )
 from uptriage.policy.classify import TIER_RANK
-from uptriage.policy.gates import blocking_gate, evaluate_batch
+from uptriage.policy.gates import (
+    blocking_gate,
+    evaluate_batch,
+    inspect_only,
+    inspect_only_reason,
+)
 from uptriage.profiles import Profile
 from uptriage.util.validate import package_version_pair
 
@@ -164,6 +169,9 @@ def _exclude(
         return reason, _informational(gate_id, (candidate.key,), reason)
     if item.update.action is not Action.UPGRADE or not item.update.installed_version:
         return "Only installed package upgrades are accepted as plan roots.", None
+    if inspect_only(item.update, profile):
+        reason = inspect_only_reason(profile)
+        return reason, _informational("G-INSPECT-ONLY", (candidate.key,), reason)
 
     protected = candidate.tier in {Tier.T0_PLATFORM, Tier.T1_VENDOR}
     deferred_to_dashboard = protected and selection.defer_dashboard
