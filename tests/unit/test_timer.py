@@ -90,6 +90,9 @@ def test_packaged_units_match_the_spec() -> None:
     timer = (root_dir / "data/systemd/uptriage-scan.timer").read_text(encoding="utf-8")
     assert "ExecStart=/usr/bin/uptriage scan --refresh --write-state --notify" in service
     assert "Type=oneshot" in service
+    # After= without Wants= is dead ordering: nothing pulls network-online in.
+    assert "Wants=network-online.target" in service
+    assert "After=network-online.target" in service
     for hardening in (
         "NoNewPrivileges=yes",
         "PrivateTmp=yes",

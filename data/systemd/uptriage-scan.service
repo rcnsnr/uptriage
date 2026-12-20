@@ -1,6 +1,7 @@
 [Unit]
 Description=uptriage update scan (read-only; stores the report for the MOTD and metrics)
 Documentation=https://github.com/rcnsnr/uptriage/blob/main/docs/headless.md
+Wants=network-online.target
 After=network-online.target
 
 [Service]
