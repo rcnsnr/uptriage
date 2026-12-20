@@ -34,6 +34,30 @@ def _common() -> argparse.ArgumentParser:
     return common
 
 
+IMPLEMENTED_PLANES = ("apt",)
+KNOWN_PLANES = (*IMPLEMENTED_PLANES, "snap", "flatpak", "fwupd")
+
+
+def _planes(value: str) -> tuple[str, ...]:
+    """Parse and validate --planes in the multi-plane shape plan 03 specifies.
+
+    Only apt exists today; naming another plane fails loudly at parse time
+    instead of being silently ignored.
+    """
+    planes = tuple(dict.fromkeys(part.strip() for part in value.split(",") if part.strip()))
+    if not planes:
+        raise argparse.ArgumentTypeError("at least one plane is required")
+    unknown = sorted(set(planes) - set(KNOWN_PLANES))
+    if unknown:
+        raise argparse.ArgumentTypeError(f"unknown plane(s): {', '.join(unknown)}")
+    unimplemented = sorted(set(planes) - set(IMPLEMENTED_PLANES))
+    if unimplemented:
+        raise argparse.ArgumentTypeError(
+            "plane(s) not implemented yet (planned for v0.4.0): " + ", ".join(unimplemented)
+        )
+    return planes
+
+
 def build_parser() -> argparse.ArgumentParser:
     common = _common()
     parser = argparse.ArgumentParser(
@@ -49,6 +73,10 @@ def build_parser() -> argparse.ArgumentParser:
         format="text",
         no_tui=False,
         tier=None,
+        with_doctor=False,
+        write_state=False,
+        notify=False,
+        refresh=False,
         color="auto",
         exit_zero=False,
         verbose=False,
@@ -72,13 +100,64 @@ def build_parser() -> argparse.ArgumentParser:
     p_scan = sub.add_parser(
         "scan", parents=[common], help="discover and classify pending updates (read-only)"
     )
-    p_scan.add_argument("--planes", default="apt", choices=["apt"], help="package plane")
+    p_scan.add_argument(
+        "--planes",
+        default=("apt",),
+        type=_planes,
+        metavar="PLANES",
+        help="comma-separated package planes to scan (implemented: apt)",
+    )
     p_scan.add_argument(
         "--tier",
         action="append",
         choices=sorted(TIER_SHORT.values()),
         type=str.upper,
         help="only show this tier (repeatable), e.g. --tier T2",
+    )
+    p_scan.add_argument(
+        "--with-doctor", action="store_true", help="include doctor findings in the report"
+    )
+    p_scan.add_argument(
+        "--refresh",
+        action="store_true",
+        help="run apt-get update first, unless the package lock is held (requires root)",
+    )
+    p_scan.add_argument(
+        "--write-state",
+        action="store_true",
+        help="store the report, doctor findings, MOTD and metrics for headless use (root)",
+    )
+    p_scan.add_argument(
+        "--notify", action="store_true", help="send configured notifications for new events (root)"
+    )
+    p_notify = sub.add_parser("notify", parents=[common], help="notification utilities")
+    p_notify.add_argument("action", choices=["test"], help="send a test message to every channel")
+    p_timer = sub.add_parser(
+        "timer", parents=[common], help="enable, disable or show an uptriage systemd timer"
+    )
+    p_timer.add_argument("action", choices=["enable", "disable", "status"])
+    p_timer.add_argument("name", choices=["scan"], help="timer to manage")
+    p_report = sub.add_parser(
+        "report",
+        parents=[_common()],
+        conflict_handler="resolve",
+        help="print the last stored scan in another format (no new scan)",
+    )
+    p_report.add_argument(
+        "--format",
+        choices=["text", "json", "motd", "prometheus", "oneline"],
+        help="output format (default text)",
+    )
+    sub.add_parser("status", parents=[common], help="one-line summary of the last stored scan")
+    p_doctor = sub.add_parser(
+        "doctor", parents=[common], help="report system health and hygiene findings (read-only)"
+    )
+    p_doctor.add_argument("--only", metavar="IDS", help="comma-separated finding IDs")
+    p_doctor.add_argument(
+        "--severity",
+        choices=["info", "warning", "critical"],
+        default="info",
+        help="minimum severity to report (default info)",
     )
     p_explain = sub.add_parser(
         "explain", parents=[common], help="explain one package's classification"
@@ -122,11 +201,26 @@ def _plan_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def _dispatch(args: argparse.Namespace) -> int:
-    if args.command in {"scan", "explain", "profile", "preboot"}:
+    if args.command in {
+        "scan",
+        "doctor",
+        "report",
+        "status",
+        "notify",
+        "timer",
+        "explain",
+        "profile",
+        "preboot",
+    }:
         from uptriage import commands
 
         discovery = {
             "scan": commands.cmd_scan,
+            "doctor": commands.cmd_doctor,
+            "report": commands.cmd_report,
+            "status": commands.cmd_status,
+            "notify": commands.cmd_notify,
+            "timer": commands.cmd_timer,
             "explain": commands.cmd_explain,
             "profile": commands.cmd_profile,
             "preboot": commands.cmd_preboot,
@@ -149,6 +243,10 @@ def _dispatch(args: argparse.Namespace) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    from uptriage.util import log
+
+    log.setup(verbose=args.verbose, quiet=args.quiet)
 
     if args.no_tui and args.command == "tui":
         parser.error("--no-tui cannot be used with the tui command")

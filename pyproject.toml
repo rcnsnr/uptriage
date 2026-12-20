@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "uptriage"
-version = "0.2.1"
-description = "GPU-aware update triage for NVIDIA GB10 systems, with a Textual terminal interface"
+version = "0.3.0"
+description = "GPU-aware APT update triage for Ubuntu/Debian systems with NVIDIA or AMD GPUs, with a Textual terminal interface"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "Apache-2.0"
@@ -48,7 +48,7 @@ uptriage = "uptriage.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-uptriage = ["profiles/*.toml", "report/schema/*.json"]
+uptriage = ["profiles/*.toml", "policy/*.toml", "report/schema/*.json"]
 
 [tool.ruff]
 line-length = 100

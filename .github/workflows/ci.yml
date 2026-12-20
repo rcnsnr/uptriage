@@ -62,6 +62,20 @@ jobs:
             --tmpfs /work:exec,mode=755 \
             uptriage-sandbox:ci /usr/bin/python3 -m pytest -p no:cacheprovider -m sandbox tests/integration
 
+  capsule-sim:
+    name: capsule simulation (amd64 container, arm64 capsule)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build disposable capsule image
+        run: docker build --tag uptriage-capsule:ci tools/capsule
+      - name: Rebuild a synthetic arm64 capsule through an APT architecture override
+        run: |
+          docker run --rm --network none \
+            --env UPTRIAGE_TEST_SANDBOX=1 \
+            --mount "type=bind,src=$PWD,dst=/src,readonly" \
+            uptriage-capsule:ci /usr/bin/python3 -m pytest -p no:cacheprovider -m sandbox tests/integration/test_capsule_sim.py
+
   successor-os:
     name: successor-os (ubuntu:26.04, informational)
     runs-on: ubuntu-24.04

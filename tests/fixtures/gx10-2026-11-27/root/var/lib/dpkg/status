@@ -1,0 +1,89 @@
+Package: dpkg
+Status: install ok installed
+Architecture: arm64
+Version: 1.22.6ubuntu6.5
+Description: Debian package management system
+
+Package: dgx-repo
+Status: install ok installed
+Architecture: arm64
+Version: 25.10.1
+Description: NVIDIA DGX OS repository configuration
+
+Package: nvidia-spark-repo
+Status: install ok installed
+Architecture: arm64
+Version: 25.10.1
+Description: NVIDIA Spark repository configuration
+
+Package: cuda-compute-repo-lowpri
+Status: install ok installed
+Architecture: arm64
+Version: 1.2
+Description: CUDA compute repository with low-priority driver pins
+
+Package: hpc-sdk-repo
+Status: install ok installed
+Architecture: arm64
+Version: 1.0
+Description: NVIDIA HPC SDK repository configuration
+
+Package: nvidia-spark-wifi-fw-ppa
+Status: install ok installed
+Architecture: arm64
+Version: 1.0
+Description: Wi-Fi firmware PPA configuration
+
+Package: nvidia-spark-desktop-edge-ppa
+Status: install ok installed
+Architecture: arm64
+Version: 1.0
+Description: Desktop edge PPA configuration
+
+Package: nv-vulkan-desktop-ppa
+Status: install ok installed
+Architecture: arm64
+Version: 1.0
+Description: Vulkan desktop PPA configuration
+
+Package: nvidia-driver-595-open
+Status: install ok installed
+Architecture: arm64
+Source: nvidia-graphics-drivers-595
+Version: 595.99.02-0ubuntu0.24.04.1
+Description: NVIDIA driver metapackage
+
+Package: libnvidia-compute-595
+Status: install ok installed
+Architecture: arm64
+Source: nvidia-graphics-drivers-595
+Version: 595.99.02-0ubuntu0.24.04.1
+Description: NVIDIA libcompute package
+
+Package: nvidia-driver-590-open
+Status: install ok installed
+Architecture: arm64
+Source: nvidia-graphics-drivers-590
+Version: 595.99.02-0ubuntu0.24.04.1
+Description: Transitional package for nvidia-driver-595-open
+
+Package: linux-modules-nvidia-590-open-nvidia-hwe-24.04
+Status: install ok installed
+Architecture: arm64
+Source: linux-restricted-modules-nvidia-hwe-7.0
+Version: 7.0.0-1025.25
+Description: Extra drivers for nvidia-590-open (dummy transitional package)
+
+Package: linux-modules-nvidia-595-open-nvidia-hwe-24.04
+Status: install ok installed
+Architecture: arm64
+Source: linux-restricted-modules-nvidia-hwe-7.0
+Version: 7.0.0-1025.25
+Description: Extra drivers for nvidia-595-open for the nvidia-hwe-24.04 flavour
+
+Package: linux-modules-nvidia-595-open-7.0.0-1025-nvidia
+Status: install ok installed
+Architecture: arm64
+Source: linux-restricted-modules-nvidia-hwe-7.0
+Version: 7.0.0-1025.25
+Description: Linux kernel nvidia modules for version 7.0.0-1025

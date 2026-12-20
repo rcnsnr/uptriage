@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
+import re
 import sys
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -11,30 +13,43 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
-from uptriage import __version__
+from uptriage import __version__, signals
 from uptriage.backends import gpu as gpu_backend
 from uptriage.backends import system as system_backend
 from uptriage.backends.apt_meta import PythonAptMetaSource
 from uptriage.backends.apt_sim import SimulationResult, simulate_dist_upgrade
+from uptriage.backends.dashboard import dashboard_update
+from uptriage.backends.dkms import read_dkms_modules
+from uptriage.backends.locks import lock_holders
 from uptriage.backends.system import FsRoot
 from uptriage.backends.vendor_ota import detect_track
 from uptriage.context import RunContext
-from uptriage.errors import EnvironmentUnsupported, GateBlocked
+from uptriage.errors import ConfigError, EnvironmentUnsupported, GateBlocked, PermissionRequired
 from uptriage.model import (
     TIER_SHORT,
     Classification,
+    Finding,
     HostSummary,
     PackageUpdate,
+    RefreshOutcome,
     ScanReport,
+    Severity,
+    Tier,
     TrackState,
 )
 from uptriage.policy import impact as impact_policy
 from uptriage.policy.classify import classify
+from uptriage.policy.gates import evaluate_batch
 from uptriage.profiles import DetectionResult, Profile, detect_profile, load_profiles
+from uptriage.report.values import unavailable
 from uptriage.util import log as log_util
 from uptriage.util.proc import RealRunner, Runner
 
 log = log_util.get("commands")
+
+
+def _is_root() -> bool:
+    return os.geteuid() == 0
 
 
 def _check_environment() -> None:
@@ -204,11 +219,24 @@ def gather_snapshot(args: argparse.Namespace, *, trusted_builtin: bool = False) 
             )
         )
 
+    # Scan-time gate evaluation: the whole pending set as one virtual batch under
+    # the default policy (no branch-change authorization). Apply-time gates that
+    # need exact resolution (G-REMOVE, G-SIMULATION) only exist in plan/apply.
+    gates, _scan_target_branch = evaluate_batch(
+        tuple(classifications),
+        host,
+        profile,
+        includes_platform=any(item.tier is Tier.T0_PLATFORM for item in classifications),
+        allow_branch_change=False,
+        installed=meta.installed,
+        dkms_modules=read_dkms_modules(fs),
+    )
     report = ScanReport(
         tool_version=__version__,
         generated_at=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         host=host,
         updates=tuple(classifications),
+        gates=gates,
         planes=(
             ("apt", apt_status),
             ("snap", "unimplemented"),
@@ -219,10 +247,6 @@ def gather_snapshot(args: argparse.Namespace, *, trusted_builtin: bool = False) 
         simulation_notes=simulation_notes,
     )
     return ScanSnapshot(report, ctx, sysinfo, profile, meta, runner)
-
-
-def gather_scan(args: argparse.Namespace) -> ScanReport:
-    return gather_snapshot(args).report
 
 
 def _host_summary(
@@ -237,20 +261,34 @@ def _host_summary(
     dgx = sysinfo.dgx_release
     driver_version = gpu.driver_version or sysinfo.loaded_module_version
     running_module = next((kernel for kernel in sysinfo.kernels if kernel.running), None)
-    flavor = sysinfo.loaded_module_flavor or (
-        running_module.nvidia_module_flavor if running_module else None
+    # The running kernel's module directory carries the full flavor including the
+    # server axis (nvidia-<branch>srv[-open]); /proc only knows open/proprietary.
+    flavor = (running_module.nvidia_module_flavor if running_module else None) or (
+        sysinfo.loaded_module_flavor
     )
     driver_source = "unknown"
-    if (
+    if running_module and running_module.has_dkms_module:
+        driver_source = "dkms"
+    elif (
         running_module
         and running_module.nvidia_module_branch
         and not running_module.has_dkms_module
     ):
-        module_package = f"linux-modules-nvidia-{driver_branch}-open-{sysinfo.running_kernel}"
-        source = meta.installed_source(module_package)
-        if source and source.startswith(
-            ("linux-restricted-modules-nvidia-", "linux-restricted-signatures-nvidia-")
-        ):
+        # Real archive naming (validated against the noble restricted index):
+        # linux-modules-nvidia-<branch>[-server][-open]-<kver>, built from a
+        # linux-restricted-modules[signatures][-<flavor>[-<ver>]] source package.
+        # Trying every flavor infix is safe: any hit is positive evidence.
+        candidates = [
+            f"linux-modules-nvidia-{driver_branch}{infix}-{sysinfo.running_kernel}"
+            for infix in ("", "-open", "-server", "-server-open")
+        ]
+        sources = {
+            source
+            for package in candidates
+            if (source := meta.installed_source(package)) is not None
+        }
+        restricted = re.compile(r"^linux-restricted-(modules|signatures)(-|$)")
+        if any(restricted.match(source) for source in sources):
             driver_source = "ubuntu-restricted"
     return HostSummary(
         profile_id=detection.profile.id,
@@ -275,8 +313,107 @@ def _host_summary(
     )
 
 
+def gather_findings(
+    snapshot: ScanSnapshot,
+    *,
+    only: frozenset[str] | None = None,
+    minimum: Severity = Severity.INFO,
+) -> tuple[Finding, ...]:
+    """Run the read-only doctor checks on an existing scan snapshot."""
+    from uptriage.doctor import run_checks
+    from uptriage.doctor.inputs import collect_input
+
+    data = collect_input(
+        FsRoot(snapshot.context.root),
+        snapshot.runner,
+        system=snapshot.system,
+        host=snapshot.report.host,
+        profile=snapshot.profile,
+        config=snapshot.context.config,
+        updates=snapshot.report.updates,
+    )
+    return run_checks(data, only=only, minimum=minimum)
+
+
+def _finding_ids(value: str | None) -> frozenset[str] | None:
+    if not value:
+        return None
+    from uptriage.doctor.catalog import SPECS
+
+    ids = frozenset(item.strip().upper() for item in value.split(",") if item.strip())
+    if unknown := sorted(ids - SPECS.keys()):
+        raise ConfigError(f"unknown finding ID(s): {', '.join(unknown)}")
+    return ids
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    only = _finding_ids(args.only)
+    snapshot = gather_snapshot(args)
+    findings = gather_findings(snapshot, only=only, minimum=Severity(args.severity.upper()))
+    from uptriage.report import text
+
+    if args.format == "json":
+        import json
+
+        document = {
+            "schema": "uptriage.doctor/v1",
+            "tool_version": snapshot.report.tool_version,
+            "generated_at": snapshot.report.generated_at,
+            "host": snapshot.report.host.to_dict(),
+            "findings": [item.to_dict() for item in findings],
+        }
+        sys.stdout.write(json.dumps(document, indent=2) + "\n")
+    else:
+        sys.stdout.write(text.render_findings(findings, color=args.color))
+    return 20 if any(item.severity is Severity.CRITICAL for item in findings) else 0
+
+
+def _refresh_lists(context: RunContext) -> RefreshOutcome:
+    """`scan --refresh`: update the APT lists unless the lock is held (plan 05 T4.3).
+
+    The scan still proceeds with the existing lists when the refresh is skipped or
+    fails; the outcome is recorded in the report. Under systemd the timer service
+    is the caller, so `[scan] refresh_in_timer = false` skips the update there.
+    """
+    if os.environ.get("INVOCATION_ID") and not context.config.refresh_in_timer:
+        return RefreshOutcome("skipped-config", "scan.refresh_in_timer is false")
+    holders = lock_holders(FsRoot(context.root))
+    if holders is None:
+        return RefreshOutcome("skipped-lock", "cannot inspect package-manager locks")
+    if holders:
+        dashboard = dashboard_update(holders)
+        holder = dashboard or holders[0]
+        owner = " (DGX Dashboard update in progress)" if dashboard else ""
+        return RefreshOutcome("skipped-lock", f"{holder.path} held by PID {holder.pid}{owner}")
+    from uptriage.util.proc import refresh_apt_lists
+
+    result = refresh_apt_lists()
+    if result.returncode:
+        lines = (result.stderr.strip() or result.stdout.strip()).splitlines()
+        detail = lines[-1][:200] if lines else f"apt-get update exited {result.returncode}"
+        log.warning("apt-get update failed; scanning with the existing lists: %s", detail)
+        return RefreshOutcome("failed", detail)
+    return RefreshOutcome("ok")
+
+
 def cmd_scan(args: argparse.Namespace) -> int:
-    report = gather_scan(args)
+    if (args.write_state or args.notify or args.refresh) and not _is_root():
+        raise PermissionRequired("state, notification and list refresh options require root")
+    refresh: RefreshOutcome | None = None
+    if args.refresh:
+        context = RunContext.create(Path(args.config) if args.config else None)
+        refresh = _refresh_lists(context)
+    snapshot = gather_snapshot(args)
+    report = snapshot.report
+    if args.with_doctor or args.write_state or args.notify:
+        report = replace(report, findings=gather_findings(snapshot))
+    report = _with_signals(report, snapshot.context, record=args.write_state)
+    if refresh is not None:
+        report = replace(report, refresh=refresh)
+    if args.write_state:
+        _write_state(snapshot.context, report)
+    if args.notify:
+        _notify(snapshot.context, report)
     from uptriage.report import json_out, text
 
     if args.tier:
@@ -291,17 +428,165 @@ def cmd_scan(args: argparse.Namespace) -> int:
         sys.stdout.write(json_out.render(report_view))
     else:
         sys.stdout.write(text.render(report_view, color=args.color))
+    code = report.exit_code()
+    if refresh is not None and refresh.status == "skipped-lock":
+        code = max(code, 23)
+    return code
+
+
+def _with_signals(
+    report: ScanReport,
+    context: RunContext,
+    *,
+    record: bool,
+    fetch: signals.Fetch | None = None,
+) -> ScanReport:
+    """Attach the wait signal (ADR-026). Without `[signals] online = true` no network is used."""
+    config = context.config
+    directory = FsRoot(context.root).path(config.report_state_dir)
+    first_seen_path, cache_path = signals.state_paths(directory)
+    now = datetime.now(UTC)
+    stored = signals.load_first_seen(directory)
+    updates = report.updates
+    if record:
+        stored = signals.record_first_seen(stored, updates, now.date())
+        from uptriage.report.state import atomic_write, state_directory
+
+        state_directory(directory)
+        atomic_write(first_seen_path, json.dumps(stored, indent=2, sort_keys=True) + "\n")
+    updates = signals.annotate_first_seen(updates, stored, now.date())
+    if config.signals_online:
+        settings = signals.OnlineSettings(
+            True, config.signals_forum, config.signals_hosts or signals.DEFAULT_HOSTS
+        )
+        updates = signals.annotate_online(
+            updates,
+            settings,
+            fetch or signals.urllib_fetch,
+            cache_path=cache_path if signals.can_write(directory) else None,
+            now=now,
+        )
+    return replace(report, updates=updates)
+
+
+def _notify(context: RunContext, report: ScanReport) -> None:
+    from uptriage import notify
+    from uptriage.report.state import state_directory
+
+    settings = notify.NotifySettings.from_config(context.config.raw)
+    channels = notify.build_channels(settings)
+    if not channels:
+        log.warning("--notify was given but no notification channel is configured")
+        return
+    directory = state_directory(FsRoot(context.root).path(context.config.report_state_dir))
+    notify.dispatch(report, channels, settings, directory)
+
+
+def cmd_notify(args: argparse.Namespace) -> int:
+    """`notify test`: send one message to every configured channel and report each result."""
+    from uptriage import notify
+
+    if not _is_root():
+        raise PermissionRequired("notify test reads root-owned secret files; run it as root")
+    context = RunContext.create(Path(args.config) if args.config else None)
+    settings = notify.NotifySettings.from_config(context.config.raw)
+    channels = notify.build_channels(settings)
+    if not channels:
+        print("uptriage: no notification channel is configured", file=sys.stderr)
+        return 1
+    report = ScanReport(
+        __version__,
+        datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        HostSummary("test", "test", "", "", ""),
+    )
+    event = notify.Event("test", "uptriage test notification", "This is a test message.", "t")
+    failed = 0
+    for channel in channels:
+        try:
+            channel.send(event, report, hostname=None)
+            print(f"{channel.name}: sent")
+        except (OSError, ValueError) as exc:
+            failed += 1
+            print(f"{channel.name}: failed ({exc})", file=sys.stderr)
+    return 1 if failed else 0
+
+
+def cmd_timer(args: argparse.Namespace) -> int:
+    return run_timer(args)
+
+
+def run_timer(args: argparse.Namespace, runner: Runner | None = None) -> int:
+    """`timer enable|disable|status scan`; the packaged timers are never enabled by default."""
+    from uptriage.util.proc import UPTRIAGE_TIMERS, change_timer
+
+    unit = UPTRIAGE_TIMERS[args.name]
+    if args.action == "status":
+        runner = runner or RealRunner()
+        states = {}
+        for query in ("is-enabled", "is-active"):
+            result = runner.run(["/usr/bin/systemctl", query, "--", unit], timeout=10)
+            states[query] = result.stdout.strip() or ("unknown" if result.returncode else "")
+        print(f"{unit}: {states['is-enabled']}, {states['is-active']}")
+        return 0
+    result = change_timer(args.action, unit, runner=runner)
+    if result.returncode:
+        print(f"uptriage: systemctl {args.action} failed: {result.stderr.strip()}", file=sys.stderr)
+        return 1
+    print(f"{unit}: {args.action}d")
+    return 0
+
+
+def _write_state(context: RunContext, report: ScanReport) -> None:
+    from uptriage.report.state import write_state
+
+    config = context.config
+    fs = FsRoot(context.root)
+    textfile = config.report_prometheus_textfile
+    write_state(
+        fs.path(config.report_state_dir),
+        report,
+        motd=config.report_motd,
+        prometheus_textfile=fs.path(textfile) if textfile else None,
+    )
+
+
+def _stored_report(args: argparse.Namespace) -> ScanReport:
+    from uptriage.report.state import read_state
+
+    context = RunContext.create(Path(args.config) if args.config else None)
+    return read_state(FsRoot(context.root).path(context.config.report_state_dir))
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    report = _stored_report(args)
+    from uptriage.report import json_out, motd, oneline, prometheus, text
+
+    renderers: dict[str, Callable[[ScanReport], str]] = {
+        "json": json_out.render,
+        "motd": motd.render,
+        "prometheus": prometheus.render,
+        "oneline": oneline.render,
+    }
+    render = renderers.get(args.format)
+    sys.stdout.write(render(report) if render else text.render(report, color=args.color))
+    return 0
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    report = _stored_report(args)
+    from uptriage.report import oneline
+
+    sys.stdout.write(oneline.render(report))
     return report.exit_code()
 
 
 def cmd_explain(args: argparse.Namespace) -> int:
-    report = gather_scan(args)
+    snapshot = gather_snapshot(args)
+    report = _with_signals(snapshot.report, snapshot.context, record=False)
     for item in report.updates:
         update = item.update
         if args.package in {update.name, f"{update.name.split(':')[0]}:{update.arch}"}:
             if args.format == "json":
-                import json
-
                 sys.stdout.write(json.dumps(item.to_dict(), indent=2) + "\n")
             else:
                 _render_explain(item, report)
@@ -313,14 +598,16 @@ def cmd_explain(args: argparse.Namespace) -> int:
 def _render_explain(item: Classification, report: ScanReport) -> None:
     u = item.update
     print(f"{u.name} {u.installed_version or '-'} -> {u.candidate_version}   ({u.action.value})")
-    print(f"  Source package : {u.source_name or '?'}")
+    source = u.source_name or unavailable("APT did not report a source package")
+    print(f"  Source package : {source}")
     for o in u.origins:
         suite = o.suite or "-"
         version_priority = (
             f", candidate priority {o.version_priority}" if o.version_priority is not None else ""
         )
         print(
-            f"  Origin         : {o.label or o.origin or '?'} ({o.site}, suite: {suite}, "
+            f"  Origin         : {o.label or o.origin or unavailable('no origin label')} "
+            f"({o.site}, suite: {suite}, "
             f"source priority {o.priority}{version_priority})"
         )
     print(f"  Tier           : {item.tier.value}   [{item.rule_id}]")
@@ -330,6 +617,8 @@ def _render_explain(item: Classification, report: ScanReport) -> None:
     print(f"  Impacts        : {impacts}")
     if item.flags:
         print(f"  Flags          : {', '.join(sorted(item.flags))}")
+    for line in signals.describe(item):
+        print(f"  Wait signal    : {line}")
     if item.tier.value.startswith("T1"):
         print("  Default policy : not applied by `uptriage apply` unless --include-vendor")
     elif item.tier.value.startswith("T0"):
@@ -357,7 +646,7 @@ def cmd_profile(args: argparse.Namespace) -> int:
 
 
 def cmd_preboot(args: argparse.Namespace) -> int:
-    from uptriage.verify.kernel import check_boot
+    from uptriage.verify.kernel import check_boot, host_uses_dkms
 
     ctx = RunContext.create(Path(args.config) if args.config else None)
     fs = FsRoot(ctx.root)
@@ -371,8 +660,9 @@ def cmd_preboot(args: argparse.Namespace) -> int:
         fs,
         system.kernels,
         branch=branch,
-        require_nvidia=detection.profile.device_class == "gb10" or bool(gpu.name),
+        require_nvidia=detection.profile.gpu.require_module or bool(gpu.name),
         selected=args.kernel,
+        dkms_host=host_uses_dkms(system.kernels),
     )
     if args.format == "json":
         import json
@@ -381,6 +671,7 @@ def cmd_preboot(args: argparse.Namespace) -> int:
         print(json.dumps(asdict(check), indent=2))
     else:
         estimate = " (estimated)" if check.estimated else ""
-        print(f"Boot kernel: {check.kernel or 'unknown'}{estimate}")
+        kernel = check.kernel or unavailable("no installed kernel image found")
+        print(f"Boot kernel: {kernel}{estimate}")
         print(check.reason if check.ok else f"DO NOT REBOOT: {check.reason}")
     return 0 if check.ok else 20

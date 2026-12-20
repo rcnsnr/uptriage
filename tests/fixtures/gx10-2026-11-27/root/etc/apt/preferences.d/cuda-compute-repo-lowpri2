@@ -1,0 +1,3 @@
+Package: libnvidia-*580 nvidia-*580 nvidia-*580*-open xserver-xorg-video-nvidia-580 nvidia-fabricmanager nvidia-imex nvidia-persistenced libnvidia-nscq
+Pin: release l=NVIDIA CUDA
+Pin-Priority: -1

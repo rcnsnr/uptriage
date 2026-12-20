@@ -278,7 +278,8 @@
 ### T4.3 — systemd birimleri, MOTD, `timer` komutu
 - `data/systemd/uptriage-scan.service`: `Type=oneshot`, `ExecStart=/usr/bin/uptriage scan --refresh --write-state --notify --quiet`,
   sertleştirme: `NoNewPrivileges=yes`, `PrivateTmp=yes`, `ProtectHome=read-only`, `ProtectKernelTunables=yes`,
-  `ProtectControlGroups=yes`, `RestrictSUIDSGID=yes`, `LockPersonality=yes`, `ReadWritePaths=/var/lib/uptriage /var/lib/apt/lists /var/cache/apt /run/uptriage`
+  `ProtectControlGroups=yes`, `RestrictSUIDSGID=yes`, `LockPersonality=yes`, `ProtectSystem=strict`,
+  `StateDirectory=uptriage`, `ReadWritePaths=/var/lib/apt/lists /var/cache/apt`
   (+ yapılandırılmışsa prometheus dizini — servis drop-in ile). `Nice=10`, `IOSchedulingClass=idle`.
 - `uptriage-scan.timer`: `OnCalendar=daily`, `RandomizedDelaySec=1h`, `Persistent=true`.
 - `--refresh` öncesi `G-LOCK` kontrolü; kilit doluysa (örn. Dashboard) tarama mevcut listelerle yapılır ve raporda belirtilir.

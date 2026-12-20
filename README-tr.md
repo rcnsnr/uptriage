@@ -1,9 +1,11 @@
 # uptriage
 
-GPU yazılım yığınını değiştirmeden önce Ubuntu güncellemelerini inceleyin.
-uptriage, DGX OS veya Ubuntu çalıştıran
-**NVIDIA DGX Spark, ASUS Ascent GX10 ve diğer NVIDIA GB10 sistemlerinde** APT
-paketlerini riske göre gruplar ve hangi paketlerin nasıl değişeceğini gösterir.
+NVIDIA veya AMD GPU'lu Ubuntu ve Debian sistemleri için GPU-bilinçli APT
+güncelleme triyajı. uptriage, APT adaylarını riske göre gruplar ve GPU yazılım
+yığınına hiçbir şey dokunmadan önce paketlerin tam olarak nasıl değişeceğini
+gösterir — DGX OS veya Ubuntu çalıştıran
+**NVIDIA DGX Spark, ASUS Ascent GX10 ve diğer NVIDIA GB10 sistemleri** birinci
+sınıf desteklenir.
 
 [English](README.md) · [Hızlı başlangıç](#hızlı-başlangıç) ·
 [Desteklenen cihazlar](#desteklenen-cihazlar) · [Sponsor ol](#sponsor-ol)
@@ -20,7 +22,7 @@ paket verileri kullanıldı.
 
 ## Hızlı başlangıç
 
-Ubuntu 24.04 veya DGX OS üzerinde **v0.2.1** kodunu denemek için Python
+Ubuntu 24.04 veya DGX OS üzerinde **v0.3.0** kodunu denemek için Python
 3.12+ ve sistem `python3-apt` paketi gerekir. Bu tarama yerel APT dizinlerini
 okur ve root yetkisi gerektirmez.
 
@@ -50,7 +52,11 @@ olmadan yeni bir çekirdek kurabilir veya sürücü paketlerini yanlış depodan
 kullanılamayabilir. Üreticinin OTA kanalı ile Ubuntu deposu da farklı
 takvimlerle ilerler. uptriage sistemi değiştirmeden önce bu riskleri
 incelemenize yardımcı olur. Platform ve üretici güncellemeleri için varsayılan
-kanal NVIDIA DGX Dashboard’dur. Snap, Flatpak ve fwupd desteği planlanıyor.
+kanal NVIDIA DGX Dashboard’dur. Diğer NVIDIA veya AMD GPU'lu masaüstü ve sunucu
+Ubuntu/Debian sistemleri de aynı risk sınıfıyla karşı karşıyadır — eşleşen
+modülü olmayan bir çekirdek veya yanlış depodan çekilen bir sürücü; uptriage
+donanım doğrulaması tamamlanana dek bunları salt okunur sınıflandırır. Snap,
+Flatpak ve fwupd desteği planlanıyor.
 
 ## Güvenli güncelleme akışı
 
@@ -97,19 +103,19 @@ referans cihazında yapılıyor.
 
 ## Sürüm paketini kurma
 
-[v0.2.1 `.deb` paketini][v021-deb] indirin. `requirements-tui.lock`
-ve `SHA256SUMS` dosyalarını [v0.2.1 sürüm sayfasından][v021-release] aynı dizine
+[v0.3.0 `.deb` paketini][v030-deb] indirin. `requirements-tui.lock`
+ve `SHA256SUMS` dosyalarını [v0.3.0 sürüm sayfasından][v030-release] aynı dizine
 indirin. Paketi ve sağlama toplamı listesini doğrulayın.
 
-[v021-deb]: https://github.com/rcnsnr/uptriage/releases/download/v0.2.1/uptriage_0.2.1_all.deb
-[v021-release]: https://github.com/rcnsnr/uptriage/releases/tag/v0.2.1
+[v030-deb]: https://github.com/rcnsnr/uptriage/releases/download/v0.3.0/uptriage_0.3.0_all.deb
+[v030-release]: https://github.com/rcnsnr/uptriage/releases/tag/v0.3.0
 
 ```bash
-gh attestation verify uptriage_0.2.1_all.deb \
-  --repo rcnsnr/uptriage --source-ref refs/tags/v0.2.1 \
+gh attestation verify uptriage_0.3.0_all.deb \
+  --repo rcnsnr/uptriage --source-ref refs/tags/v0.3.0 \
   --signer-workflow rcnsnr/uptriage/.github/workflows/release.yml &&
   gh attestation verify SHA256SUMS \
-    --repo rcnsnr/uptriage --source-ref refs/tags/v0.2.1 \
+    --repo rcnsnr/uptriage --source-ref refs/tags/v0.3.0 \
     --signer-workflow rcnsnr/uptriage/.github/workflows/release.yml &&
   sha256sum --check SHA256SUMS
 ```
@@ -118,7 +124,7 @@ Doğrulamadan sonra yerel paketi kurun. Paket TUI’yi içerir ve dağıtımın 
 ve `python3-apt` paketlerini kullanır.
 
 ```bash
-sudo apt install ./uptriage_0.2.1_all.deb
+sudo apt install ./uptriage_0.3.0_all.deb
 uptriage --version
 ```
 
@@ -148,11 +154,18 @@ kullanın.
 ```bash
 ./bin/uptriage --no-tui
 ./bin/uptriage scan --format json
+./bin/uptriage doctor
 ./bin/uptriage explain libc6
 ./bin/uptriage profile
 ./bin/uptriage plan --tiers security
 ./bin/uptriage preboot
 ```
+
+`uptriage doctor` salt okunur sağlık ve hijyen bulgularını raporlar: eşleşen NVIDIA
+modülü olmayan çekirdekler, pin'lenmemiş CUDA sürücü paketleri, yinelenen veya
+güvenilmeyen APT kaynakları ve daha fazlası. Her bulgu
+[docs/findings](docs/findings/README-tr.md) altındaki bir sayfaya bağlanır. Yalnız
+kritik bir bulguda 20 koduyla çıkar.
 
 ## İncelenen planı uygulama
 
@@ -187,16 +200,28 @@ kullanmadan önce paket kurulumunu Docker test ortamında sınayın.
 
 ## Desteklenen cihazlar
 
-| Cihaz | Durum |
+| Sistem | Durum |
 | --- | --- |
-| ASUS Ascent GX10 | Doğrulandı (referans cihaz) |
-| NVIDIA DGX Spark Founders Edition | Donanım doğrulaması bekleniyor |
-| Diğer üreticilerin GB10 sistemleri | Donanım doğrulaması bekleniyor |
+| ASUS Ascent GX10 (GB10) | Doğrulandı — referans cihaz |
+| NVIDIA DGX Spark Founders Edition | Bekleniyor — doğrulama aranıyor |
+| Diğer üreticilerin GB10 sistemleri | Bekleniyor — doğrulama aranıyor |
+| Başka NVIDIA GPU'lu Ubuntu/Debian | Donanım-doğrulanmamış |
+| AMD GPU'lu Ubuntu/Debian | Donanım-doğrulanmamış |
 
-Uptriage’ı bir GB10 sisteminde denediyseniz [donanımınızı ve salt okunur tarama
-sonucunu bildirin][hardware-feedback]. Cihaz modelini, işletim sistemi sürümünü
-ve uptriage sürümünü paylaşın. Sonucu özetleyin ve alıntılardan kimlik bilgilerini
-çıkarın.
+Otomatik algılama uygun profili seçer — GB10 sistemlerinde `gb10-dgxos` veya
+`gb10-ubuntu`, diğerlerinde `ubuntu-nvidia` veya `ubuntu-amd`; hangi profilin
+uygulandığını `uptriage profile` gösterir. **Donanım-doğrulanmamış** satırlar
+yalnızca test ortamındaki sentetik paket verileriyle doğrulanmıştır, gerçek
+donanımla değil; topluluk capture'ları onaylayana dek sonuçlarını yol gösterici
+sayın. AMD sistemlerde GPU paketlerinin kendisi asla uygulanmaz: onları içeren
+planlar donanım doğrulamasına dek G-INSPECT-ONLY geçidiyle engellenir. Her
+durumda güncelleme uygulamak otomatik profil algılaması gerektirir ve güvenlik
+geçitleri her planı kurulumdan önce yeniden doğrular.
+
+Uptriage’ı bu sistemlerden birinde denediyseniz [donanımınızı ve salt okunur
+tarama sonucunu bildirin][hardware-feedback]. Cihaz modelini, işletim sistemi
+sürümünü ve uptriage sürümünü paylaşın. Sonucu özetleyin ve alıntılardan kimlik
+bilgilerini çıkarın.
 
 [hardware-feedback]: https://github.com/rcnsnr/uptriage/issues/new?template=hardware-feedback.yml
 

@@ -1,0 +1,5 @@
+/.
+/etc
+/etc/apt
+/etc/apt/sources.list.d/hpc-sdk-repo.list
+/etc/apt/preferences.d/hpc-sdk-repo

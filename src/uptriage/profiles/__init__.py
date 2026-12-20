@@ -21,12 +21,18 @@ from uptriage.backends.system import SystemInfo
 from uptriage.errors import ConfigError
 from uptriage.profiles.schema import validate
 
-BUILTIN_ORDER = ("gb10-dgxos", "gb10-ubuntu", "generic")  # most specific first
+BUILTIN_ORDER = (
+    "gb10-dgxos",
+    "gb10-ubuntu",
+    "ubuntu-nvidia",
+    "ubuntu-amd",
+    "generic",
+)  # most specific first
 
 
 @dataclass(frozen=True, slots=True)
 class Signal:
-    kind: str  # arch | gpu_name | dgx_release | dmi
+    kind: str  # arch | gpu_name | dgx_release | dmi | pci_vendor
     score: int
     equals: str | None = None
     contains: str | None = None
@@ -46,6 +52,31 @@ class ImpactRule:
 
 
 @dataclass(frozen=True, slots=True)
+class GpuStack:
+    """The GPU software stack a profile manages (plan 10 B1)."""
+
+    vendor: str = "none"  # nvidia | amd | none
+    module_source: str = "prebuilt"  # prebuilt | dkms | inkernel
+    module_name: str | None = None  # kernel module file stem, e.g. "nvidia" or "amdgpu"
+    pci_vendor: str | None = None  # PCI vendor ID, e.g. "0x10de"
+    require_module: bool = False  # boot kernels must carry the GPU module
+    inspect_only_globs: tuple[str, ...] = ()  # reported and planned, never applied (ADR-025)
+    inspect_only_sites: tuple[str, ...] = ()
+
+    @staticmethod
+    def from_table(table: dict[str, Any]) -> GpuStack:
+        return GpuStack(
+            vendor=table.get("vendor", "none"),
+            module_source=table.get("module_source", "prebuilt"),
+            module_name=table.get("module_name"),
+            pci_vendor=table.get("pci_vendor"),
+            require_module=table.get("require_module", False),
+            inspect_only_globs=tuple(table.get("inspect_only_globs", ())),
+            inspect_only_sites=tuple(table.get("inspect_only_sites", ())),
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class Profile:
     id: str
     name: str
@@ -57,6 +88,7 @@ class Profile:
     dashboard: dict[str, Any]
     tiers: dict[str, Any]
     impacts: tuple[ImpactRule, ...]
+    gpu: GpuStack = field(default_factory=GpuStack)
     raw: dict[str, Any] = field(default_factory=dict)
 
     def tier_lists(self, tier: str) -> dict[str, Any]:
@@ -120,6 +152,7 @@ def _parse_profile(text: str, source: str) -> Profile:
         dashboard=data.get("dashboard", {}),
         tiers=data.get("tiers", {}),
         impacts=impacts,
+        gpu=GpuStack.from_table(data.get("gpu", {})),
         raw=data,
     )
 
@@ -196,6 +229,10 @@ def evaluate_signal(signal: Signal, sysinfo: SystemInfo, gpu_name: str | None) -
     elif signal.kind == "dmi":
         value = sysinfo.dmi.get(signal.field or "")
         matched, detail = _cmp(value)
+    elif signal.kind == "pci_vendor":
+        vendors = sysinfo.display_pci_vendors
+        found = next((vendor for vendor in vendors if _cmp(vendor)[0]), None)
+        matched, detail = _cmp(found) if found else (False, f"display vendors {list(vendors)}")
     else:
         matched, detail = False, f"unknown signal kind {signal.kind!r}"
     return SignalResult(signal=signal, matched=matched, detail=detail)

@@ -1,0 +1,5 @@
+/.
+/etc
+/etc/apt
+/etc/apt/sources.list.d/nvidia-spark-repo.list
+/etc/apt/preferences.d/nvidia-spark-repo

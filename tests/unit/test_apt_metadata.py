@@ -45,3 +45,20 @@ def test_parse_skips_disabled_source_and_source_only_entries(tmp_path: Path) -> 
     oneline, deb822 = parse_source_files(FsRoot(tmp_path))
     assert oneline.components == ("main",)
     assert deb822.uris == ("https://example.test/ubuntu", "https://mirror.test/ubuntu")
+
+
+def test_public_uri_preserves_port_and_ipv6_and_drops_credentials() -> None:
+    from types import SimpleNamespace
+
+    from uptriage.backends.apt_meta import _public_uri
+
+    candidate = SimpleNamespace(uri="https://mirror.example:8443/ubuntu/pool/x.deb")
+    assert _public_uri(candidate) == "https://mirror.example:8443/ubuntu/pool/x.deb"
+    candidate = SimpleNamespace(uri="https://[2001:db8::1]:8443/ubuntu/pool/x.deb")
+    assert _public_uri(candidate) == "https://[2001:db8::1]:8443/ubuntu/pool/x.deb"
+    candidate = SimpleNamespace(uri="https://user:secret@mirror.example/ubuntu/pool/x.deb")
+    assert _public_uri(candidate) is None
+    candidate = SimpleNamespace(uri="https://:secret@mirror.example/ubuntu/pool/x.deb")
+    assert _public_uri(candidate) is None
+    candidate = SimpleNamespace(uri="file:///mnt/ubuntu/pool/x.deb")
+    assert _public_uri(candidate) is None

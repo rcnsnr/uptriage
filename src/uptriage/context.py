@@ -19,6 +19,7 @@ class Config:
 
     profile: str = "auto"
     planes: tuple[str, ...] = ("apt", "snap", "flatpak", "fwupd")
+    refresh_in_timer: bool = True
     cluster: bool = False
     apply_tiers: tuple[str, ...] = ("security", "updates", "third-party")
     include_vendor: bool = False
@@ -30,6 +31,12 @@ class Config:
     gates_min_free_mb: int = 2048
     vendor_ota_metadata_dir: str = "/opt/nvidia/spark-ota-check/metadata"
     vendor_dashboard: str = "defer-platform"
+    report_state_dir: str = "/var/lib/uptriage"
+    report_motd: bool = True
+    report_prometheus_textfile: str = ""
+    signals_online: bool = False
+    signals_forum: bool = False
+    signals_hosts: tuple[str, ...] = ()
     raw: dict[str, Any] = field(default_factory=dict)
 
     @staticmethod
@@ -47,6 +54,7 @@ class Config:
             "kernel",
             "verify",
             "vendor",
+            "signals",
         }
         for key in data:
             if key not in known_top:
@@ -58,6 +66,8 @@ class Config:
         policy = data.get("policy", {})
         gates = data.get("gates", {})
         vendor = data.get("vendor", {})
+        report = data.get("report", {})
+        signals = data.get("signals", {})
 
         def _str_list(value: Any, key: str) -> tuple[str, ...]:
             if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
@@ -72,6 +82,7 @@ class Config:
             planes=_str_list(
                 scan.get("planes", ["apt", "snap", "flatpak", "fwupd"]), "scan.planes"
             ),
+            refresh_in_timer=scan.get("refresh_in_timer", True) is not False,
             cluster=bool(policy.get("cluster", False)),
             apply_tiers=_str_list(
                 policy.get("apply_tiers", ["security", "updates", "third-party"]),
@@ -88,6 +99,12 @@ class Config:
                 vendor.get("ota_metadata_dir", "/opt/nvidia/spark-ota-check/metadata")
             ),
             vendor_dashboard=str(vendor.get("dashboard", "defer-platform")),
+            report_state_dir=str(report.get("state_dir", "/var/lib/uptriage")),
+            report_motd=bool(report.get("motd", True)),
+            report_prometheus_textfile=str(report.get("prometheus_textfile", "")),
+            signals_online=signals.get("online", False) is True,
+            signals_forum=signals.get("forum", False) is True,
+            signals_hosts=_str_list(signals.get("hosts", []), "signals.hosts"),
             raw=data,
         )
 

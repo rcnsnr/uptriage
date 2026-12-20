@@ -1,0 +1,4 @@
+[capture]
+source = "synthetic"
+date = "2026-12-20"
+notes = "x86_64 Ubuntu 24.04 with an AMD Strix Halo (gfx1151) integrated GPU; hardware-unverified (plan 10 B3, AQ-18)."

@@ -48,6 +48,24 @@ class AptMetaSource(Protocol):
     def sources(self) -> list[SourceEntry]: ...
 
 
+def _public_uri(candidate: Any) -> str | None:
+    """The candidate's package file URI without credentials, or None."""
+    try:
+        uri = str(candidate.uri)
+        parsed = urlsplit(uri)
+    except (AttributeError, ValueError, StopIteration):
+        return None
+    if (
+        parsed.scheme not in {"http", "https"}
+        or parsed.username
+        or parsed.password
+        or not parsed.hostname
+    ):
+        return None
+    # netloc keeps the port and IPv6 brackets; credentials are rejected above.
+    return f"{parsed.scheme}://{parsed.netloc}{parsed.path}"
+
+
 def _url_key(uri: str) -> tuple[str, str, int | None, str] | None:
     try:
         parsed = urlsplit(uri)
@@ -300,6 +318,8 @@ class PythonAptMetaSource:
         dependencies = cand.get_dependencies("Depends", "PreDepends")
         if len(dependencies) == 1 and len(dependencies[0].or_dependencies) == 1:
             extra["sole_dependency"] = dependencies[0].or_dependencies[0].name
+        if uri := _public_uri(cand):
+            extra["pool_uri"] = uri
         return PackageUpdate(
             plane=Plane.APT,
             name=pkg.name,

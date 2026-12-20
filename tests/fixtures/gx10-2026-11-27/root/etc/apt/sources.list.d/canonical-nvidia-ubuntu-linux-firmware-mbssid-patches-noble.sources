@@ -1,0 +1,5 @@
+Types: deb
+URIs: https://ppa.launchpadcontent.net/canonical-nvidia/linux-firmware-mbssid-patches/ubuntu/
+Suites: noble
+Components: main
+Signed-By: /etc/apt/keyrings/mbssid.gpg

@@ -24,6 +24,7 @@ from uptriage.apply.state import (
 )
 from uptriage.backends.apt_meta import PythonAptMetaSource
 from uptriage.backends.apt_sim import SimEntry, simulate_install_list
+from uptriage.backends.dkms import read_dkms_modules
 from uptriage.backends.gpu import compute_apps_running
 from uptriage.backends.system import FsRoot, collect
 from uptriage.commands import ScanSnapshot, gather_snapshot
@@ -33,8 +34,9 @@ from uptriage.policy import impact as impact_policy
 from uptriage.policy.batches import PlanSelection, build_plan, package_key, simulation_key
 from uptriage.policy.classify import classify
 from uptriage.profiles import Profile, load_builtin_profiles
+from uptriage.report.values import unavailable
 from uptriage.util.lock import ProcessLock
-from uptriage.verify.kernel import check_boot
+from uptriage.verify.kernel import check_boot, host_uses_dkms
 
 _TIERS = {
     "security": Tier.T2_SECURITY,
@@ -108,6 +110,7 @@ def make_plan(snapshot: ScanSnapshot, selection: PlanSelection) -> Plan:
         baseline=baseline,
         installed=snapshot.meta.installed,
         allows_new_dependency=new_dependency,
+        dkms_modules=read_dkms_modules(fs),
     )
     if apt_lists_fingerprint(fs) != fingerprint:
         raise GateBlocked("G-STALE: APT inputs changed while planning")
@@ -230,7 +233,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
 def _platform_safety(snapshot: ScanSnapshot, plan: Plan, fs: FsRoot) -> None:
     if not any(batch.tier is Tier.T0_PLATFORM for batch in plan.batches):
         return
-    if snapshot.profile.device_class == "gb10" and plan.host.driver_branch is None:
+    if snapshot.profile.gpu.require_module and plan.host.driver_branch is None:
         raise GateBlocked("G-KMOD: cannot verify the active NVIDIA driver branch")
     if plan.host.dashboard_present is None:
         raise GateBlocked("G-PLATFORM-DEFER: Dashboard presence could not be verified")
@@ -238,7 +241,8 @@ def _platform_safety(snapshot: ScanSnapshot, plan: Plan, fs: FsRoot) -> None:
         fs,
         snapshot.system.kernels,
         branch=plan.host.driver_branch,
-        require_nvidia=snapshot.profile.device_class == "gb10",
+        require_nvidia=snapshot.profile.gpu.require_module,
+        dkms_host=host_uses_dkms(snapshot.system.kernels),
     )
     if check.estimated or not check.ok:
         raise GateBlocked("G-KMOD: cannot verify a working boot kernel before the platform change")
@@ -338,7 +342,8 @@ def perform_apply(
                 fs,
                 system.kernels,
                 branch=target_branch,
-                require_nvidia=snapshot.profile.device_class == "gb10",
+                require_nvidia=snapshot.profile.gpu.require_module,
+                dkms_host=host_uses_dkms(system.kernels),
             )
             if not result.ok or result.estimated:
                 reason = (
@@ -409,35 +414,63 @@ def cmd_apply(args: argparse.Namespace) -> int:
     return result.exit_code
 
 
-def cmd_history(args: argparse.Namespace) -> int:
-    if os.geteuid() != 0:
-        raise PermissionRequired("local transaction records require root")
-    if args.last < 0:
-        raise GateBlocked("--last requires a nonnegative limit")
+_ROLLBACK_REASONS = {
+    "not_cached": "not in the APT cache when the transaction started",
+    "copy_failed": "copying from the APT cache failed",
+}
+
+
+def _render_rollback(archive: dict[str, Any]) -> str:
+    """List the archived .deb files that a best-effort rollback could use (ADR-021)."""
+    if not archive:
+        return "  Rollback archive: no packages were recorded"
+    lines = ["  Rollback archive:"]
+    for package, entry in sorted(archive.items()):
+        details = entry if isinstance(entry, dict) else {}
+        version = details.get("version") or unavailable("version not recorded")
+        status = str(details.get("status", ""))
+        file = details.get("file") or unavailable(_ROLLBACK_REASONS.get(status, "not archived"))
+        lines.append(f"    {package} {version}  {file}")
+    return "\n".join(lines)
+
+
+def _history_records(args: argparse.Namespace) -> list[dict[str, Any]]:
     state = Path(STATE_DIRECTORY)
-    records: list[dict[str, Any]] = []
     try:
         base = trusted_directory(state, create=False)
         directory = trusted_directory(base / "transactions", create=False)
     except FileNotFoundError:
         if args.show:
             raise GateBlocked("no matching transaction") from None
-    else:
-        if args.show:
-            target = trusted_directory(record_path(directory, args.show, ""), create=False)
-            records = [read_record(target / "result.json")]
-        elif args.last:
-            candidates = sorted(
-                directory.iterdir(), key=lambda path: path.lstat().st_mtime_ns, reverse=True
-            )
-            for path in candidates[: args.last]:
-                target = trusted_directory(path, create=False)
-                records.append(read_record(target / "result.json"))
+        return []
+    if args.show:
+        target = trusted_directory(record_path(directory, args.show, ""), create=False)
+        record = read_record(target / "result.json")
+        if (target / "rollback.json").exists():
+            record["rollback"] = read_record(target / "rollback.json")
+        return [record]
+    candidates = sorted(
+        directory.iterdir(), key=lambda path: path.lstat().st_mtime_ns, reverse=True
+    )
+    return [
+        read_record(trusted_directory(path, create=False) / "result.json")
+        for path in candidates[: args.last]
+    ]
+
+
+def cmd_history(args: argparse.Namespace) -> int:
+    if os.geteuid() != 0:
+        raise PermissionRequired("local transaction records require root")
+    if args.last < 0:
+        raise GateBlocked("--last requires a nonnegative limit")
+    records = _history_records(args)
     if args.format == "json":
         print(json.dumps(records, indent=2))
     else:
         for record in records:
             print(f"{record['transaction']}  {record['started_at']}  {record['detail']}")
+            if "rollback" in record:
+                print(_render_rollback(record["rollback"]))
         if not records:
             print("No recorded package transactions.")
     return 0

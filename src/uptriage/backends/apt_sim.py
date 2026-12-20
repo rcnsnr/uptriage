@@ -181,6 +181,11 @@ def simulate_dist_upgrade(runner: Runner, *, timeout: float = 120) -> Simulation
     return _simulate(runner, ["dist-upgrade"], timeout=timeout)
 
 
+def simulate_autoremove(runner: Runner, *, timeout: float = 60) -> SimulationResult:
+    """Read-only preview of what ``apt-get autoremove`` would remove."""
+    return _simulate(runner, ["autoremove"], timeout=timeout)
+
+
 def check_dependencies(runner: Runner, *, timeout: float = 30) -> bool:
     return _simulate(runner, ["check"], timeout=timeout).exit_code == 0
 

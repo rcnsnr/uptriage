@@ -26,7 +26,6 @@ def setup(*, verbose: bool = False, quiet: bool = False) -> None:
     root = logging.getLogger("uptriage")
     root.addHandler(handler)
     root.setLevel(level)
-    root.propagate = False
     _state["initialized"] = True
 
 

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Print the update summary written by `uptriage scan --write-state`.
+# Reads one pre-rendered file and never runs APT. Silent without a scan state.
+state=/var/lib/uptriage/motd.txt
+[ -f "$state" ] && [ -r "$state" ] || exit 0
+if [ -n "$(find "$state" -mmin +1440 2>/dev/null)" ]; then
+    echo "uptriage: the last update scan is older than 24 hours; run: uptriage scan"
+    exit 0
+fi
+cat "$state"

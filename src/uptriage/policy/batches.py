@@ -9,6 +9,7 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass, replace
 
 from uptriage.backends.apt_sim import SimEntry, SimulationResult
+from uptriage.backends.dkms import DkmsModule
 from uptriage.errors import RemovalRequired
 from uptriage.model import (
     Action,
@@ -25,7 +26,12 @@ from uptriage.model import (
     Tier,
 )
 from uptriage.policy.classify import TIER_RANK
-from uptriage.policy.gates import blocking_gate, evaluate_batch
+from uptriage.policy.gates import (
+    blocking_gate,
+    evaluate_batch,
+    inspect_only,
+    inspect_only_reason,
+)
 from uptriage.profiles import Profile
 from uptriage.util.validate import package_version_pair
 
@@ -164,6 +170,9 @@ def _exclude(
         return reason, _informational(gate_id, (candidate.key,), reason)
     if item.update.action is not Action.UPGRADE or not item.update.installed_version:
         return "Only installed package upgrades are accepted as plan roots.", None
+    if inspect_only(item.update, profile):
+        reason = inspect_only_reason(profile)
+        return reason, _informational("G-INSPECT-ONLY", (candidate.key,), reason)
 
     protected = candidate.tier in {Tier.T0_PLATFORM, Tier.T1_VENDOR}
     deferred_to_dashboard = protected and selection.defer_dashboard
@@ -236,6 +245,7 @@ class _Resolver:
     baseline: Callable[[Classification], Classification]
     installed: Callable[[str], str | None]
     allows_new_dependency: Callable[[tuple[Classification, ...], Classification], bool] | None
+    dkms_modules: tuple[DkmsModule, ...] = ()
 
     def dependency(self, entry: SimEntry) -> _Candidate | None:
         key = resolve_simulation_key(entry, self.known.keys())
@@ -441,6 +451,7 @@ def _solve_batch(
                 includes_platform=batch_id == "B6-platform",
                 allow_branch_change=resolver.selection.allow_branch_change,
                 installed=resolver.installed,
+                dkms_modules=resolver.dkms_modules,
             )
             notes = (
                 ("APT simulated the exact package versions.",)
@@ -527,6 +538,7 @@ def build_plan(
     installed: Callable[[str], str | None],
     allows_new_dependency: Callable[[tuple[Classification, ...], Classification], bool]
     | None = None,
+    dkms_modules: tuple[DkmsModule, ...] = (),
 ) -> Plan:
     """Resolve a reproducible plan from observed candidates, their safety tier and APT."""
     known: dict[str, _Candidate] = {}
@@ -571,6 +583,7 @@ def build_plan(
         baseline,
         installed,
         allows_new_dependency,
+        dkms_modules,
     )
     batches: list[Batch] = []
     for batch_id, roots in sorted(groups.items()):

@@ -4,9 +4,26 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from uptriage.model import Classification, GateResult, HostSummary, Severity, Tier, TrackState
-from uptriage.policy.matchers import is_dkms_package, kernel_version_of, package_branch
-from uptriage.profiles import Profile
+from uptriage.backends.dkms import DkmsModule, supports_kernel
+from uptriage.model import (
+    Classification,
+    GateResult,
+    HostSummary,
+    PackageUpdate,
+    Severity,
+    Tier,
+    TrackState,
+)
+from uptriage.policy.firmware import known_bad_firmware
+from uptriage.policy.matchers import (
+    FLAVOR_INFIX,
+    is_dkms_package,
+    kernel_version_of,
+    package_branch,
+)
+from uptriage.profiles import Profile, matches_any
+
+INSPECT_ONLY_RULE = "RULE.GPU.INSPECT_ONLY"
 
 _FIRST_CDMM_BRANCH = 615
 
@@ -21,6 +38,22 @@ def blocking_gate(
         subjects,
         reason,
         remediation,
+    )
+
+
+def inspect_only(update: PackageUpdate, profile: Profile) -> bool:
+    """Packages a profile reports but never applies (ADR-025: AMD is read-only first)."""
+    gpu = profile.gpu
+    name = update.name.split(":", 1)[0]
+    return matches_any(name, gpu.inspect_only_globs) is not None or any(
+        origin.site in gpu.inspect_only_sites for origin in update.origins if origin.site
+    )
+
+
+def inspect_only_reason(profile: Profile) -> str:
+    return (
+        f"{INSPECT_ONLY_RULE}: {profile.gpu.vendor.upper()} GPU packages are inspect-only "
+        "until hardware validation (ADR-025)."
     )
 
 
@@ -130,6 +163,8 @@ def _kernel_gate(
         kernel_versions.add(host.running_kernel)
     if not kernel_versions or (not profile.driver and host.driver_branch is None):
         return None
+    if host.driver_source == "dkms":
+        return None  # DKMS-built modules are checked by G-DKMS-BUILD, not by package name
 
     branch = next(iter(targets)) if len(targets) == 1 else host.driver_branch
     module_pattern = profile.driver.get("module_pkg_pattern")
@@ -142,14 +177,24 @@ def _kernel_gate(
         )
 
     package_names = {item.update.name.split(":", 1)[0] for item in items}
+    # Real archive naming: linux-modules-nvidia-<branch>[-server][-open]-<kver>.
+    # A known driver flavor pins the exact infix; an unknown flavor accepts any,
+    # since presence of any variant is the best available evidence then.
+    infixes = (
+        (FLAVOR_INFIX[host.driver_flavor],)
+        if host.driver_flavor in FLAVOR_INFIX
+        else tuple(sorted(set(FLAVOR_INFIX.values())))
+    )
     missing: list[str] = []
     for kernel in sorted(kernel_versions):
-        module = (
+        modules = [
             profile.fill(module_pattern, codename=host.codename, os_version=host.os_version or "")
             .replace("{branch}", str(branch))
+            .replace("{open}", infix)
             .replace("{kver}", kernel)
-        )
-        if module not in package_names and installed(module) is None:
+            for infix in infixes
+        ]
+        if not any(module in package_names or installed(module) is not None for module in modules):
             missing.append(kernel)
     if missing:
         return blocking_gate(
@@ -161,6 +206,62 @@ def _kernel_gate(
     return None
 
 
+def _dkms_gate(
+    items: tuple[Classification, ...],
+    dkms_modules: tuple[DkmsModule, ...],
+    installed: Callable[[str], str | None],
+) -> GateResult | None:
+    kernels = sorted(
+        {version for item in items if (version := kernel_version_of(item.update.name)) is not None}
+    )
+    if not kernels or not dkms_modules:
+        return None
+    planned = {item.update.name.split(":", 1)[0] for item in items}
+    problems: list[str] = []
+    for kernel in kernels:
+        headers = f"linux-headers-{kernel}"
+        if headers not in planned and installed(headers) is None:
+            problems.append(f"{kernel}: {headers} is neither installed nor planned")
+        problems.extend(
+            f"{kernel}: DKMS {module.name} {module.version} excludes this kernel "
+            f"(BUILD_EXCLUSIVE_KERNEL {module.build_exclusive_kernel})"
+            for module in dkms_modules
+            if not supports_kernel(module, kernel)
+        )
+    if not problems:
+        return None
+    return blocking_gate(
+        "G-DKMS-BUILD",
+        tuple(kernels),
+        "DKMS cannot build every installed module for the new kernel: " + "; ".join(problems),
+        "Plan the matching kernel headers, or wait for a DKMS module that supports the kernel.",
+    )
+
+
+def _firmware_gate(items: tuple[Classification, ...], profile: Profile) -> GateResult | None:
+    hits = [
+        (item, record)
+        for item in items
+        for record in known_bad_firmware()
+        if record.matches_package(
+            item.update.name, item.update.candidate_version, profile.gpu.vendor
+        )
+    ]
+    if not hits:
+        return None
+    reasons = "; ".join(
+        f"{record.record_id} {item.update.name} {item.update.candidate_version}: "
+        f"{record.component}. {record.summary} Sources: {', '.join(record.sources)}"
+        for item, record in hits
+    )
+    return blocking_gate(
+        "G-FW-KNOWNBAD",
+        tuple(sorted({item.update.name for item, _ in hits})),
+        f"Known-bad firmware: {reasons}",
+        "Wait for a fixed firmware release, or update manually after reading the sources.",
+    )
+
+
 def evaluate_batch(
     items: tuple[Classification, ...],
     host: HostSummary,
@@ -169,10 +270,24 @@ def evaluate_batch(
     includes_platform: bool,
     allow_branch_change: bool,
     installed: Callable[[str], str | None],
+    dkms_modules: tuple[DkmsModule, ...] = (),
 ) -> tuple[tuple[GateResult, ...], int | None]:
     gpu_gates, targets = _gpu_gates(items, host, profile, allow_branch_change=allow_branch_change)
     gates = list(gpu_gates)
+    if held := tuple(item.update.name for item in items if inspect_only(item.update, profile)):
+        gates.append(
+            blocking_gate(
+                "G-INSPECT-ONLY",
+                held,
+                inspect_only_reason(profile),
+                "Update these packages yourself after checking vendor guidance.",
+            )
+        )
+    if firmware_gate := _firmware_gate(items, profile):
+        gates.append(firmware_gate)
     if includes_platform:
+        if dkms_gate := _dkms_gate(items, dkms_modules, installed):
+            gates.append(dkms_gate)
         if any(gate.gate_id == "G-BRANCH" and gate.blocking for gate in gpu_gates):
             targets = frozenset()
         if kernel_gate := _kernel_gate(items, host, profile, targets, installed):

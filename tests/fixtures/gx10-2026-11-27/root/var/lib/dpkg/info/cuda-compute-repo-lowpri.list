@@ -1,0 +1,6 @@
+/.
+/etc
+/etc/apt
+/etc/apt/sources.list.d/cuda-compute-repo-lowpri.list
+/etc/apt/preferences.d/cuda-compute-repo-lowpri
+/etc/apt/preferences.d/cuda-compute-repo-lowpri2
