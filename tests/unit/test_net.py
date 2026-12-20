@@ -137,6 +137,8 @@ def test_read_secret_refuses_an_unsafe_file_as_root(
 ) -> None:
     target = tmp_path / "token"
     target.write_text("secret")
+    if os.geteuid() == 0:
+        os.chown(target, 65534, 65534)  # nobody: the file must not be root-owned
     monkeypatch.setattr(os, "geteuid", lambda: 0)
     with pytest.raises(ValueError, match="not owned by root"):
         read_secret(str(target))

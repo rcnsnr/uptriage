@@ -244,6 +244,7 @@ def test_webhook_payload_and_headers_file(tmp_path: Path) -> None:
     assert body["summary"]["total"] == 1
     headers_file = tmp_path / "headers"
     headers_file.write_text("Authorization: Bearer test-token\nX-Broken line\n\n", encoding="utf-8")
+    headers_file.chmod(0o600)
     recorder = _Recorder()
     hook = Webhook("https://example.invalid/hook", str(headers_file), post=recorder)
     hook.send(event, report, hostname=None)
@@ -257,6 +258,7 @@ def test_webhook_payload_and_headers_file(tmp_path: Path) -> None:
 def test_ntfy_headers_priority_and_token(tmp_path: Path) -> None:
     token = tmp_path / "token"
     token.write_text("tk_testsecret\n", encoding="utf-8")
+    token.chmod(0o600)
     recorder = _Recorder()
     channel = Ntfy("https://ntfy.example.invalid/", "uptriage-test", str(token), post=recorder)
     event = notify.Event("security", "1 security update", "message", "d", "high")
@@ -293,6 +295,7 @@ class _FakeSMTP:
 def test_email_starttls_login_and_message(tmp_path: Path) -> None:
     password = tmp_path / "password"
     password.write_text("test-password\n", encoding="utf-8")
+    password.chmod(0o600)
     created: list[_FakeSMTP] = []
 
     def factory(host: str, port: int) -> _FakeSMTP:
@@ -360,6 +363,7 @@ def test_secret_permission_policy() -> None:
 def test_read_secret_enforces_permissions_only_as_root(tmp_path: Path) -> None:
     target = tmp_path / "token"
     target.write_text("secret-value\n")
+    target.chmod(0o600)
     assert http.read_secret(str(target)) == "secret-value"
     # As soon as ownership and permissions match the documented root storage the
     # same file reads fine as root too; the pure policy above covers the failures.

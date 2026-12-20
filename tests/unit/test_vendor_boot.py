@@ -1,6 +1,7 @@
 """Fixture-driven tests for the OTA and next-boot checks."""
 
 import json
+import os
 from pathlib import Path
 
 from uptriage.backends.system import FsRoot, KernelInfo
@@ -81,6 +82,9 @@ def test_unreadable_or_invalid_recipes_give_unknown(tmp_path: Path) -> None:
     (tmp_path / "spark-ota-dir.json").mkdir()
     state, detail = detect_track(tmp_path, "595.1.2", {}.get, root_owned=False)
     assert (state, detail) == (TrackState.UNKNOWN, "No readable OTA recipe")
-    (tmp_path / "spark-ota-valid.json").write_text(json.dumps(valid), encoding="utf-8")
+    valid_path = tmp_path / "spark-ota-valid.json"
+    valid_path.write_text(json.dumps(valid), encoding="utf-8")
+    if os.geteuid() == 0:
+        os.chown(valid_path, 65534, 65534)  # nobody: the recipe must stay untrusted
     assert detect_track(tmp_path, "595.1.2", {}.get, root_owned=True)[0] is TrackState.UNKNOWN
     assert detect_track(tmp_path, "595.1.2", {}.get, root_owned=False)[0] is TrackState.AHEAD

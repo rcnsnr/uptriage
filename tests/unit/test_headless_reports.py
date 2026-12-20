@@ -259,6 +259,8 @@ def configured(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def test_scan_write_state_requires_root(configured: Path) -> None:
+    if os.geteuid() == 0:
+        pytest.skip("host user is root")
     assert main(["scan", "--write-state"]) == 4
     assert not configured.exists()
 
