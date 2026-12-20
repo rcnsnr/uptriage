@@ -190,6 +190,16 @@ def test_corrupt_state_file_is_tolerated(tmp_path: Path) -> None:
     assert sent == ["security"] and len(recorder.calls) == 1
 
 
+def test_semantically_corrupt_state_degrades_to_empty(tmp_path: Path) -> None:
+    # Valid JSON with broken values must behave like absent state, not crash
+    # the scan through datetime/enum parsing inside detect_events.
+    state = {"reboot_since": "not a date", "vendor_track": "NOT_A_STATE", "events": "x"}
+    (tmp_path / "notify-state.json").write_text(json.dumps(state), encoding="utf-8")
+    channel, recorder = _channel("webhook")
+    sent = dispatch(_report(security=True), [channel], _settings(), tmp_path, now=NOW)
+    assert sent == ["security"] and len(recorder.calls) == 1
+
+
 def test_hostname_is_opt_in(tmp_path: Path) -> None:
     channel, recorder = _channel("webhook")
     settings = _settings(include_hostname=True)

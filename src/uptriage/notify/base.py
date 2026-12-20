@@ -156,7 +156,23 @@ def _load(path: Path) -> dict[str, Any]:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return data if isinstance(data, dict) else {}
+    if not isinstance(data, dict):
+        return {}
+    # Valid JSON can still be semantically broken; treat such values as absent
+    # rather than letting them crash the scan in detect_events.
+    if (since := data.get("reboot_since")) is not None:
+        try:
+            datetime.fromisoformat(str(since))
+        except ValueError:
+            data.pop("reboot_since", None)
+    if (track := data.get("vendor_track")) is not None:
+        try:
+            TrackState(str(track))
+        except ValueError:
+            data.pop("vendor_track", None)
+    if not isinstance(data.get("events"), dict):
+        data.pop("events", None)
+    return data
 
 
 def dispatch(

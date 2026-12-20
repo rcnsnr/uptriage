@@ -32,12 +32,18 @@ class Email:
         message["To"], message["From"] = self.to, self.sender
         message["Subject"] = "[uptriage] " + event.title + (f" ({hostname})" if hostname else "")
         message.set_content(event.message + "\n")
-        try:
-            with self.factory(self.host, self.port) as smtp:
-                if self.starttls:
-                    smtp.starttls(context=ssl.create_default_context())
-                if self.username:
-                    smtp.login(self.username, http.read_secret(self.password_file))
-                smtp.send_message(message)
-        except smtplib.SMTPException as exc:
-            raise OSError(f"SMTP error: {exc.__class__.__name__}") from exc
+        last: OSError | None = None
+        for _ in range(2):
+            try:
+                with self.factory(self.host, self.port) as smtp:
+                    if self.starttls:
+                        smtp.starttls(context=ssl.create_default_context())
+                    if self.username:
+                        smtp.login(self.username, http.read_secret(self.password_file))
+                    smtp.send_message(message)
+                return
+            except smtplib.SMTPException as exc:
+                last = OSError(f"SMTP error: {exc.__class__.__name__}")
+            except OSError as exc:
+                last = exc
+        raise OSError(str(last))
