@@ -10,6 +10,15 @@ import re
 from uptriage.model import Action, PackageUpdate
 from uptriage.profiles import Profile, matches_any
 
+# nvidia-<branch>srv[-open] module directory flavors -> package name infixes,
+# validated against the noble restricted index and the unpacked server-open .deb.
+FLAVOR_INFIX = {
+    "proprietary": "",
+    "open": "-open",
+    "server": "-server",
+    "server-open": "-server-open",
+}
+
 
 def any_glob(value: str | None, globs: tuple[str, ...] | list[str]) -> str | None:
     if not value:

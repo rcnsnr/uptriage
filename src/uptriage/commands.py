@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -260,8 +261,10 @@ def _host_summary(
     dgx = sysinfo.dgx_release
     driver_version = gpu.driver_version or sysinfo.loaded_module_version
     running_module = next((kernel for kernel in sysinfo.kernels if kernel.running), None)
-    flavor = sysinfo.loaded_module_flavor or (
-        running_module.nvidia_module_flavor if running_module else None
+    # The running kernel's module directory carries the full flavor including the
+    # server axis (nvidia-<branch>srv[-open]); /proc only knows open/proprietary.
+    flavor = (running_module.nvidia_module_flavor if running_module else None) or (
+        sysinfo.loaded_module_flavor
     )
     driver_source = "unknown"
     if running_module and running_module.has_dkms_module:
@@ -271,11 +274,21 @@ def _host_summary(
         and running_module.nvidia_module_branch
         and not running_module.has_dkms_module
     ):
-        module_package = f"linux-modules-nvidia-{driver_branch}-open-{sysinfo.running_kernel}"
-        source = meta.installed_source(module_package)
-        if source and source.startswith(
-            ("linux-restricted-modules-nvidia-", "linux-restricted-signatures-nvidia-")
-        ):
+        # Real archive naming (validated against the noble restricted index):
+        # linux-modules-nvidia-<branch>[-server][-open]-<kver>, built from a
+        # linux-restricted-modules[signatures][-<flavor>[-<ver>]] source package.
+        # Trying every flavor infix is safe: any hit is positive evidence.
+        candidates = [
+            f"linux-modules-nvidia-{driver_branch}{infix}-{sysinfo.running_kernel}"
+            for infix in ("", "-open", "-server", "-server-open")
+        ]
+        sources = {
+            source
+            for package in candidates
+            if (source := meta.installed_source(package)) is not None
+        }
+        restricted = re.compile(r"^linux-restricted-(modules|signatures)(-|$)")
+        if any(restricted.match(source) for source in sources):
             driver_source = "ubuntu-restricted"
     return HostSummary(
         profile_id=detection.profile.id,

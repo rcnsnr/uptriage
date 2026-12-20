@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from uptriage.doctor.catalog import finding
 from uptriage.doctor.inputs import DoctorInput
 from uptriage.model import Finding, TrackState
+from uptriage.policy.matchers import FLAVOR_INFIX
 
 _CUDA_SITE = "developer.download.nvidia.com/compute/cuda"
 # Unversioned names the CUDA repository uses for its newest branch (plan 01 K-1).
@@ -110,7 +111,17 @@ def check_cuda_pins(data: DoctorInput) -> list[Finding]:
         return []
     names = list(_CUDA_UNVERSIONED)
     if branch := data.host.driver_branch:
-        names += [f"nvidia-driver-{branch}-open", f"libnvidia-compute-{branch}"]
+        # Only the host's own flavor combination needs pinning; requiring pins for
+        # flavors the host does not use would be noise. Unknown flavor falls back
+        # to the two most common combinations.
+        infix = FLAVOR_INFIX.get(data.host.driver_flavor or "")
+        if infix is None:
+            driver_names = [f"nvidia-driver-{branch}", f"nvidia-driver-{branch}-open"]
+            compute = f"libnvidia-compute-{branch}"
+        else:
+            driver_names = [f"nvidia-driver-{branch}{infix}"]
+            compute = f"libnvidia-compute-{branch}{'-server' if 'server' in infix else ''}"
+        names += [*driver_names, compute]
     unpinned = unpinned_cuda_packages(data, tuple(names))
     if not unpinned:
         return []
@@ -135,7 +146,14 @@ def check_transitional(data: DoctorInput) -> list[Finding]:
 def check_userspace_mismatch(data: DoctorInput) -> list[Finding]:
     loaded = data.system.loaded_module_version
     branch = data.host.driver_branch
-    package = data.packages.get(f"libnvidia-compute-{branch}") if branch else None
+    package = next(
+        (
+            data.packages[name]
+            for name in (f"libnvidia-compute-{branch}", f"libnvidia-compute-{branch}-server")
+            if branch and name in data.packages
+        ),
+        None,
+    )
     if not loaded or package is None:
         return []
     match = _UPSTREAM.match(package.version)

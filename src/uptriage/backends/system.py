@@ -23,7 +23,7 @@ _NVRM_RE = re.compile(
     re.MULTILINE,
 )
 _NVIDIA_VERSION_RE = re.compile(r"\d+\.\d+(?:\.\d+)?")
-_MODULE_DIR_RE = re.compile(r"^nvidia-(\d+)(?:srv)?(?:-(open|proprietary))?$")
+_MODULE_DIR_RE = re.compile(r"^nvidia-(\d+)(srv)?(?:-(open|proprietary))?$")
 _COHERENT_RE = re.compile(r'^CoherentGPUMemoryMode:\s*"?([^"\s]+)"?', re.MULTILINE)
 
 
@@ -215,7 +215,13 @@ def discover_kernels(fs: FsRoot, running: str) -> tuple[KernelInfo, ...]:
                     has_module = any(child.glob("nvidia.ko*"))
                     if has_module:
                         branch = int(match.group(1))
-                        flavor = match.group(2) or "proprietary"
+                        # Real archive layout: server modules live in nvidia-<branch>srv*
+                        # directories; the flavor axis matters for module package names.
+                        kind = match.group(3)
+                        if match.group(2):
+                            flavor = "server-open" if kind == "open" else "server"
+                        else:
+                            flavor = kind or "proprietary"
                         break
         dkms_dir = fs.path(f"/lib/modules/{version}/updates/dkms")
         has_dkms = dkms_dir.is_dir() and any(dkms_dir.glob("nvidia.ko*"))

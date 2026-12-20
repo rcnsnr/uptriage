@@ -15,7 +15,12 @@ from uptriage.model import (
     TrackState,
 )
 from uptriage.policy.firmware import known_bad_firmware
-from uptriage.policy.matchers import is_dkms_package, kernel_version_of, package_branch
+from uptriage.policy.matchers import (
+    FLAVOR_INFIX,
+    is_dkms_package,
+    kernel_version_of,
+    package_branch,
+)
 from uptriage.profiles import Profile, matches_any
 
 INSPECT_ONLY_RULE = "RULE.GPU.INSPECT_ONLY"
@@ -172,15 +177,24 @@ def _kernel_gate(
         )
 
     package_names = {item.update.name.split(":", 1)[0] for item in items}
+    # Real archive naming: linux-modules-nvidia-<branch>[-server][-open]-<kver>.
+    # A known driver flavor pins the exact infix; an unknown flavor accepts any,
+    # since presence of any variant is the best available evidence then.
+    infixes = (
+        (FLAVOR_INFIX[host.driver_flavor],)
+        if host.driver_flavor in FLAVOR_INFIX
+        else tuple(sorted(set(FLAVOR_INFIX.values())))
+    )
     missing: list[str] = []
     for kernel in sorted(kernel_versions):
-        module = (
+        modules = [
             profile.fill(module_pattern, codename=host.codename, os_version=host.os_version or "")
             .replace("{branch}", str(branch))
-            .replace("{open}", "" if host.driver_flavor == "proprietary" else "-open")
+            .replace("{open}", infix)
             .replace("{kver}", kernel)
-        )
-        if module not in package_names and installed(module) is None:
+            for infix in infixes
+        ]
+        if not any(module in package_names or installed(module) is not None for module in modules):
             missing.append(kernel)
     if missing:
         return blocking_gate(

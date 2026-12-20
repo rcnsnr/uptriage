@@ -2,6 +2,15 @@
 # Hardware-unverified: patterns follow Ubuntu's restricted-modules naming for the
 # generic and HWE kernel flavors; community captures confirm them (plan 10 B2).
 # {codename}, {os_version}, {branch}, {open} and {kver} are filled at runtime.
+#
+# Naming grammar validated against the noble restricted binary-amd64 index and an
+# unpacked server-open module .deb (review F6, tests/unit/test_archive_naming.py):
+#   modules:   linux-modules-nvidia-<branch>[-server][-open]-<kver|flavor-meta>
+#   userspace: nvidia-driver-<b>[-server][-open], libnvidia-compute-<b>[-server]
+#   module dir: /lib/modules/<kver>/kernel/nvidia-<branch>[srv][-open]/
+#   sources:   linux-restricted-modules[signatures][-<kernel-flavor>[-<ver>]]
+# The {open} pattern token expands to the full flavor infix, so server hosts
+# resolve -server / -server-open module names correctly.
 
 [profile]
 id = "ubuntu-nvidia"
