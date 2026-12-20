@@ -111,6 +111,19 @@ The setting only applies inside systemd; an interactive `scan --refresh`
 always refreshes. The host's own unattended-upgrades or Dashboard refresh
 cadence is untouched either way.
 
+The service runs with `ProtectSystem=strict`: the whole filesystem is read-only
+to it except the state directory (systemd creates `/var/lib/uptriage` through
+`StateDirectory=uptriage` before the service starts) and the APT paths
+`/var/lib/apt/lists` and `/var/cache/apt`. The defaults need nothing
+else. If you configure a different
+`state_dir` or a `prometheus_textfile` outside those paths, allow it with a
+drop-in such as `/etc/systemd/system/uptriage-scan.service.d/paths.conf`:
+
+```ini
+[Service]
+ReadWritePaths=/var/lib/prometheus/node-exporter
+```
+
 ## Notifications
 
 `scan --notify` (as root) evaluates the notification events after the scan and

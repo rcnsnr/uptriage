@@ -112,6 +112,20 @@ Ayar yalnızca systemd altında geçerlidir; etkileşimli bir `scan --refresh` h
 zaman yeniler. Host'un kendi unattended-upgrades veya Dashboard yenileme
 düzeni iki durumda da el değmeden kalır.
 
+Servis `ProtectSystem=strict` ile çalışır: state dizini (systemd servis
+başlamadan önce `/var/lib/uptriage` dizinini `StateDirectory=uptriage` ile
+oluşturur) ve APT yolları `/var/lib/apt/lists` ile `/var/cache/apt` dışında
+tüm dosya sistemi ona salt okunurdur. Varsayılanlar başka bir şey
+gerektirmez. Farklı bir
+`state_dir` veya bu yolların dışında bir `prometheus_textfile` yapılandırırsanız
+`/etc/systemd/system/uptriage-scan.service.d/paths.conf` gibi bir drop-in ile
+izin verin:
+
+```ini
+[Service]
+ReadWritePaths=/var/lib/prometheus/node-exporter
+```
+
 ## Bildirimler
 
 `scan --notify` (root olarak) taramadan sonra bildirim olaylarını değerlendirir

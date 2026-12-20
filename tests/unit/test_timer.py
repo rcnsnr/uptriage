@@ -100,7 +100,14 @@ def test_packaged_units_match_the_spec() -> None:
         "LockPersonality=yes",
     ):
         assert hardening in service
-    assert "ReadWritePaths=/var/lib/uptriage /var/lib/apt/lists /var/cache/apt" in service
+    # ReadWritePaths only takes effect with ProtectSystem=strict; without it the line is inert.
+    assert "ProtectSystem=strict" in service
+    assert "ReadWritePaths=/var/lib/apt/lists /var/cache/apt" in service
+    # StateDirectory makes systemd create /var/lib/uptriage writable before the
+    # service starts; under strict the scan could not mkdir it itself. Paths in
+    # ReadWritePaths must already exist, so /var/lib/uptriage and /run/uptriage
+    # must not be listed there.
+    assert "StateDirectory=uptriage" in service
     assert "OnCalendar=daily" in timer
     assert "Persistent=true" in timer
     assert "RandomizedDelaySec=1h" in timer

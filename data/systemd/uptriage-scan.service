@@ -15,4 +15,6 @@ ProtectKernelTunables=yes
 ProtectControlGroups=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
-ReadWritePaths=/var/lib/uptriage /var/lib/apt/lists /var/cache/apt /run/uptriage
+ProtectSystem=strict
+StateDirectory=uptriage
+ReadWritePaths=/var/lib/apt/lists /var/cache/apt
