@@ -88,3 +88,47 @@ def test_unreadable_or_invalid_recipes_give_unknown(tmp_path: Path) -> None:
         os.chown(valid_path, 65534, 65534)  # nobody: the recipe must stay untrusted
     assert detect_track(tmp_path, "595.1.2", {}.get, root_owned=True)[0] is TrackState.UNKNOWN
     assert detect_track(tmp_path, "595.1.2", {}.get, root_owned=False)[0] is TrackState.AHEAD
+
+
+def test_preboot_accepts_dkms_built_modules_on_dkms_hosts(tmp_path: Path) -> None:
+    """Review F5: DKMS hosts were refused by every verification path."""
+    from uptriage.verify.kernel import host_uses_dkms
+
+    fs = FsRoot(tmp_path)
+    grub = fs.path("/boot/grub/grub.cfg")
+    grub.parent.mkdir(parents=True)
+    grub.write_text(
+        "menuentry 'Ubuntu' {\n  linux /boot/vmlinuz-6.17.0-1008-generic root=fixture\n}\n",
+        encoding="utf-8",
+    )
+    kernels = (
+        # running kernel: DKMS-built module present, no precompiled package
+        KernelInfo("6.17.0-1007-generic", True, None, None, True, True),
+        # boot target: DKMS build completed for it as well
+        KernelInfo("6.17.0-1008-generic", True, None, None, True, False),
+    )
+    assert host_uses_dkms(kernels) is True
+    check = check_boot(fs, kernels, branch=570, require_nvidia=True, dkms_host=True)
+    assert check.ok and "DKMS" in check.reason
+    # without the DKMS build for the target kernel the check must fail closed
+    missing = (kernels[0], KernelInfo("6.17.0-1008-generic", True, None, None, False, False))
+    failed = check_boot(fs, missing, branch=570, require_nvidia=True, dkms_host=True)
+    assert not failed.ok and "DKMS" in failed.reason
+    # and a precompiled match remains acceptable evidence on any host
+    precompiled = (kernels[0], KernelInfo("6.17.0-1008-generic", True, 570, "open", False, False))
+    assert check_boot(fs, precompiled, branch=570, require_nvidia=True, dkms_host=True).ok
+    # non-DKMS hosts keep the precompiled-only semantics
+    assert not check_boot(fs, kernels, branch=570, require_nvidia=True).ok
+
+
+def test_host_uses_dkms_requires_the_running_kernel(tmp_path: Path) -> None:
+    from uptriage.verify.kernel import host_uses_dkms
+
+    running_precompiled = (
+        KernelInfo("6.17.0-1007-generic", True, 570, "open", True, True),
+        KernelInfo("6.17.0-1008-generic", True, None, None, True, False),
+    )
+    assert host_uses_dkms(running_precompiled) is True  # running kernel carries the DKMS module
+    no_dkms_running = (KernelInfo("6.17.0-1007-generic", True, 570, "open", False, True),)
+    assert host_uses_dkms(no_dkms_running) is False
+    assert host_uses_dkms(()) is False

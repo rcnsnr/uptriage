@@ -46,6 +46,12 @@ def default_kernel(fs: FsRoot, kernels: tuple[KernelInfo, ...]) -> tuple[str | N
     return (installed[-1] if installed else None), True
 
 
+def host_uses_dkms(kernels: tuple[KernelInfo, ...]) -> bool:
+    """The running kernel's module came from DKMS, matching driver_source discovery."""
+    running = next((kernel for kernel in kernels if kernel.running), None)
+    return bool(running and running.has_dkms_module)
+
+
 def check_boot(
     fs: FsRoot,
     kernels: tuple[KernelInfo, ...],
@@ -53,16 +59,29 @@ def check_boot(
     branch: int | None,
     require_nvidia: bool,
     selected: str | None = None,
+    dkms_host: bool = False,
 ) -> BootCheck:
     target, estimated = (selected, False) if selected else default_kernel(fs, kernels)
     kernel = next((item for item in kernels if item.version == target), None)
     if kernel is None or not kernel.has_image:
         return BootCheck(target, estimated, False, "Boot kernel image could not be verified")
-    if require_nvidia and (branch is None or kernel.nvidia_module_branch != branch):
-        reason = (
-            f"No verified NVIDIA branch {branch} module"
-            if branch
-            else "No verified NVIDIA module: the running driver branch could not be read"
+    if not require_nvidia:
+        return BootCheck(target, estimated, True, "Kernel and required module are available")
+    # A precompiled module package matching the driver branch verifies any host.
+    if branch is not None and kernel.nvidia_module_branch == branch:
+        return BootCheck(target, estimated, True, "Kernel and required module are available")
+    if dkms_host:
+        # The DKMS module is the driver itself, so its presence in the boot
+        # kernel's updates directory is the verification (plan 10 B4 consistency:
+        # G-DKMS-BUILD already vetted BUILD_EXCLUSIVE and headers at plan time).
+        if kernel.has_dkms_module:
+            return BootCheck(target, estimated, True, "Kernel and DKMS-built module are available")
+        return BootCheck(
+            target, estimated, False, f"No DKMS-built NVIDIA module for kernel {target}"
         )
-        return BootCheck(target, estimated, False, reason)
-    return BootCheck(target, estimated, True, "Kernel and required module are available")
+    reason = (
+        f"No verified NVIDIA branch {branch} module"
+        if branch
+        else "No verified NVIDIA module: the running driver branch could not be read"
+    )
+    return BootCheck(target, estimated, False, reason)

@@ -36,7 +36,7 @@ from uptriage.policy.classify import classify
 from uptriage.profiles import Profile, load_builtin_profiles
 from uptriage.report.values import unavailable
 from uptriage.util.lock import ProcessLock
-from uptriage.verify.kernel import check_boot
+from uptriage.verify.kernel import check_boot, host_uses_dkms
 
 _TIERS = {
     "security": Tier.T2_SECURITY,
@@ -242,6 +242,7 @@ def _platform_safety(snapshot: ScanSnapshot, plan: Plan, fs: FsRoot) -> None:
         snapshot.system.kernels,
         branch=plan.host.driver_branch,
         require_nvidia=snapshot.profile.gpu.require_module,
+        dkms_host=host_uses_dkms(snapshot.system.kernels),
     )
     if check.estimated or not check.ok:
         raise GateBlocked("G-KMOD: cannot verify a working boot kernel before the platform change")
@@ -342,6 +343,7 @@ def perform_apply(
                 system.kernels,
                 branch=target_branch,
                 require_nvidia=snapshot.profile.gpu.require_module,
+                dkms_host=host_uses_dkms(system.kernels),
             )
             if not result.ok or result.estimated:
                 reason = (

@@ -633,7 +633,7 @@ def cmd_profile(args: argparse.Namespace) -> int:
 
 
 def cmd_preboot(args: argparse.Namespace) -> int:
-    from uptriage.verify.kernel import check_boot
+    from uptriage.verify.kernel import check_boot, host_uses_dkms
 
     ctx = RunContext.create(Path(args.config) if args.config else None)
     fs = FsRoot(ctx.root)
@@ -649,6 +649,7 @@ def cmd_preboot(args: argparse.Namespace) -> int:
         branch=branch,
         require_nvidia=detection.profile.gpu.require_module or bool(gpu.name),
         selected=args.kernel,
+        dkms_host=host_uses_dkms(system.kernels),
     )
     if args.format == "json":
         import json
