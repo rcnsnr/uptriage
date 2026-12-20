@@ -13,7 +13,8 @@
     "gates": {"type": "array", "items": {"$ref": "#/$defs/gate"}},
     "findings": {"type": "array", "items": {"$ref": "#/$defs/finding"}},
     "planes": {"type": "object", "additionalProperties": {"type": "string"}},
-    "simulation_notes": {"$ref": "#/$defs/strings"}
+    "simulation_notes": {"$ref": "#/$defs/strings"},
+    "refresh": {"type": ["object", "null"], "required": ["status", "detail"], "properties": {"status": {"enum": ["ok", "skipped-lock", "skipped-config", "failed"]}, "detail": {"type": "string"}}}
   },
   "$defs": {
     "strings": {"type": "array", "items": {"type": "string"}},
