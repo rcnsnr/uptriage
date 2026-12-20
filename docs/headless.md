@@ -69,6 +69,11 @@ Metric names are stable:
 | `uptriage_last_scan_timestamp_seconds` | — | Time of the last scan |
 | `uptriage_scan_success` | — | 1 when the APT plane was scanned successfully |
 
+Scan-time gates evaluate the whole pending set as one virtual batch under the
+default policy (no branch-change authorization). During `plan`/`apply` the
+gates are re-evaluated per batch against the exact APT resolution, where
+additional gates (G-REMOVE, G-SIMULATION) can only arise there.
+
 ## Refresh the package lists
 
 `uptriage scan --refresh` runs `apt-get update` before scanning. It requires

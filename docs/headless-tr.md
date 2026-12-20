@@ -70,6 +70,11 @@ adları kararlıdır:
 | `uptriage_last_scan_timestamp_seconds` | — | Son tarama zamanı |
 | `uptriage_scan_success` | — | APT düzlemi başarıyla tarandıysa 1 |
 
+Tarama kapıları bekleyen güncellemelerin tamamını varsayılan politika altında
+tek sanal batch olarak değerlendirir; dal değişikliği yetkisi verilmemiştir.
+`plan`/`apply` sırasında kapılar kesin APT çözümüyle batch başına yeniden
+değerlendirilir; ek kapılar (G-REMOVE, G-SIMULATION) yalnızca orada oluşabilir.
+
 ## Paket listelerini yenileme
 
 `uptriage scan --refresh` taramadan önce `apt-get update` çalıştırır. Root

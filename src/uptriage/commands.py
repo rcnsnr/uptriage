@@ -18,6 +18,7 @@ from uptriage.backends import system as system_backend
 from uptriage.backends.apt_meta import PythonAptMetaSource
 from uptriage.backends.apt_sim import SimulationResult, simulate_dist_upgrade
 from uptriage.backends.dashboard import dashboard_update
+from uptriage.backends.dkms import read_dkms_modules
 from uptriage.backends.locks import lock_holders
 from uptriage.backends.system import FsRoot
 from uptriage.backends.vendor_ota import detect_track
@@ -32,10 +33,12 @@ from uptriage.model import (
     RefreshOutcome,
     ScanReport,
     Severity,
+    Tier,
     TrackState,
 )
 from uptriage.policy import impact as impact_policy
 from uptriage.policy.classify import classify
+from uptriage.policy.gates import evaluate_batch
 from uptriage.profiles import DetectionResult, Profile, detect_profile, load_profiles
 from uptriage.report.values import unavailable
 from uptriage.util import log as log_util
@@ -215,11 +218,24 @@ def gather_snapshot(args: argparse.Namespace, *, trusted_builtin: bool = False) 
             )
         )
 
+    # Scan-time gate evaluation: the whole pending set as one virtual batch under
+    # the default policy (no branch-change authorization). Apply-time gates that
+    # need exact resolution (G-REMOVE, G-SIMULATION) only exist in plan/apply.
+    gates, _scan_target_branch = evaluate_batch(
+        tuple(classifications),
+        host,
+        profile,
+        includes_platform=any(item.tier is Tier.T0_PLATFORM for item in classifications),
+        allow_branch_change=False,
+        installed=meta.installed,
+        dkms_modules=read_dkms_modules(fs),
+    )
     report = ScanReport(
         tool_version=__version__,
         generated_at=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         host=host,
         updates=tuple(classifications),
+        gates=gates,
         planes=(
             ("apt", apt_status),
             ("snap", "unimplemented"),

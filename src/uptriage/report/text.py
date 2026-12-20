@@ -154,6 +154,16 @@ def render(report: ScanReport, *, color: str = "auto", tier_filter: set[str] | N
         lines.extend(_finding_lines(report.findings, c))
         lines.append("")
 
+    if report.gates:
+        lines.append(f"{c['bold']}Safety gates ({len(report.gates)}){c['reset']}")
+        for gate in report.gates:
+            color = c["red"] if gate.blocking else c["yellow"]
+            state = "blocking" if gate.blocking else "warning"
+            lines.append(f"  {color}{state:<9}{c['reset']} {gate.gate_id}  {gate.reason}")
+            if gate.remediation:
+                lines.append(f"             -> {gate.remediation}")
+        lines.append("")
+
     summary = report.summary()
     flags = summary["status_flags"]
     lines.append(
