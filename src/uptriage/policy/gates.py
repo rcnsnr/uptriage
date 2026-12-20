@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from uptriage.backends.dkms import DkmsModule, supports_kernel
 from uptriage.model import (
     Classification,
     GateResult,
@@ -13,6 +14,7 @@ from uptriage.model import (
     Tier,
     TrackState,
 )
+from uptriage.policy.firmware import known_bad_firmware
 from uptriage.policy.matchers import is_dkms_package, kernel_version_of, package_branch
 from uptriage.profiles import Profile, matches_any
 
@@ -190,6 +192,62 @@ def _kernel_gate(
     return None
 
 
+def _dkms_gate(
+    items: tuple[Classification, ...],
+    dkms_modules: tuple[DkmsModule, ...],
+    installed: Callable[[str], str | None],
+) -> GateResult | None:
+    kernels = sorted(
+        {version for item in items if (version := kernel_version_of(item.update.name)) is not None}
+    )
+    if not kernels or not dkms_modules:
+        return None
+    planned = {item.update.name.split(":", 1)[0] for item in items}
+    problems: list[str] = []
+    for kernel in kernels:
+        headers = f"linux-headers-{kernel}"
+        if headers not in planned and installed(headers) is None:
+            problems.append(f"{kernel}: {headers} is neither installed nor planned")
+        problems.extend(
+            f"{kernel}: DKMS {module.name} {module.version} excludes this kernel "
+            f"(BUILD_EXCLUSIVE_KERNEL {module.build_exclusive_kernel})"
+            for module in dkms_modules
+            if not supports_kernel(module, kernel)
+        )
+    if not problems:
+        return None
+    return blocking_gate(
+        "G-DKMS-BUILD",
+        tuple(kernels),
+        "DKMS cannot build every installed module for the new kernel: " + "; ".join(problems),
+        "Plan the matching kernel headers, or wait for a DKMS module that supports the kernel.",
+    )
+
+
+def _firmware_gate(items: tuple[Classification, ...], profile: Profile) -> GateResult | None:
+    hits = [
+        (item, record)
+        for item in items
+        for record in known_bad_firmware()
+        if record.matches_package(
+            item.update.name, item.update.candidate_version, profile.gpu.vendor
+        )
+    ]
+    if not hits:
+        return None
+    reasons = "; ".join(
+        f"{record.record_id} {item.update.name} {item.update.candidate_version}: "
+        f"{record.component}. {record.summary} Sources: {', '.join(record.sources)}"
+        for item, record in hits
+    )
+    return blocking_gate(
+        "G-FW-KNOWNBAD",
+        tuple(sorted({item.update.name for item, _ in hits})),
+        f"Known-bad firmware: {reasons}",
+        "Wait for a fixed firmware release, or update manually after reading the sources.",
+    )
+
+
 def evaluate_batch(
     items: tuple[Classification, ...],
     host: HostSummary,
@@ -198,6 +256,7 @@ def evaluate_batch(
     includes_platform: bool,
     allow_branch_change: bool,
     installed: Callable[[str], str | None],
+    dkms_modules: tuple[DkmsModule, ...] = (),
 ) -> tuple[tuple[GateResult, ...], int | None]:
     gpu_gates, targets = _gpu_gates(items, host, profile, allow_branch_change=allow_branch_change)
     gates = list(gpu_gates)
@@ -210,7 +269,11 @@ def evaluate_batch(
                 "Update these packages yourself after checking vendor guidance.",
             )
         )
+    if firmware_gate := _firmware_gate(items, profile):
+        gates.append(firmware_gate)
     if includes_platform:
+        if dkms_gate := _dkms_gate(items, dkms_modules, installed):
+            gates.append(dkms_gate)
         if any(gate.gate_id == "G-BRANCH" and gate.blocking for gate in gpu_gates):
             targets = frozenset()
         if kernel_gate := _kernel_gate(items, host, profile, targets, installed):

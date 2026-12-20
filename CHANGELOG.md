@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   classifies `linux-firmware`, `amdgpu-dkms` and `repo.radeon.com` packages, keeps them
   out of every plan with the G-INSPECT-ONLY gate, and the doctor reports amdgpu firmware
   versions (UPT-AMD-001) [B3]
+- New safety gates: G-DKMS-BUILD (kernel headers and DKMS kernel support) and
+  G-FW-KNOWNBAD (firmware releases listed with public sources in
+  `known_bad_firmware.toml`, first entry `linux-firmware 20251125` / MES 0x83 on gfx1151);
+  the AMD doctor finding also flags a currently loaded known-bad MES version [B4]
 - Headless, read-only outputs: `scan --write-state` stores the report, doctor findings,
   a MOTD summary and optional Prometheus metrics atomically; `uptriage report` and
   `uptriage status` read them without scanning; the package installs a silent-by-default

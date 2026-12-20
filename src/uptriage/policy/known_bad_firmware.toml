@@ -1,0 +1,16 @@
+# Firmware releases with a documented regression (plan 10 B4, G-FW-KNOWNBAD).
+# Every record needs a public source. `versions` are globs for the candidate
+# package version; `sysfs` values match amdgpu's /sys/class/drm/card*/device/fw_version.
+
+[[firmware]]
+id = "FW-2025-001"
+package = "linux-firmware"
+versions = ["20251125*"]
+gpu_vendor = "amd"
+component = "AMD GC 11.5.1 (gfx1151, Strix Halo) MES firmware 0x83"
+summary = "MES firmware 0x83 causes ROCm page faults and GPU hangs; upstream reverted it."
+sysfs = { mes = "0x00000083" }
+sources = [
+  "https://gitlab.com/kernel-firmware/linux-firmware/-/commit/c092c7487eb7c3d58697f490ff605bc38f4cc947",
+  "https://gitlab.freedesktop.org/drm/amd/-/issues/4738",
+]

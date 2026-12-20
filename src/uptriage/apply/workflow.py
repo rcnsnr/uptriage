@@ -24,6 +24,7 @@ from uptriage.apply.state import (
 )
 from uptriage.backends.apt_meta import PythonAptMetaSource
 from uptriage.backends.apt_sim import SimEntry, simulate_install_list
+from uptriage.backends.dkms import read_dkms_modules
 from uptriage.backends.gpu import compute_apps_running
 from uptriage.backends.system import FsRoot, collect
 from uptriage.commands import ScanSnapshot, gather_snapshot
@@ -109,6 +110,7 @@ def make_plan(snapshot: ScanSnapshot, selection: PlanSelection) -> Plan:
         baseline=baseline,
         installed=snapshot.meta.installed,
         allows_new_dependency=new_dependency,
+        dkms_modules=read_dkms_modules(fs),
     )
     if apt_lists_fingerprint(fs) != fingerprint:
         raise GateBlocked("G-STALE: APT inputs changed while planning")

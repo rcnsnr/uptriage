@@ -9,6 +9,7 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass, replace
 
 from uptriage.backends.apt_sim import SimEntry, SimulationResult
+from uptriage.backends.dkms import DkmsModule
 from uptriage.errors import RemovalRequired
 from uptriage.model import (
     Action,
@@ -244,6 +245,7 @@ class _Resolver:
     baseline: Callable[[Classification], Classification]
     installed: Callable[[str], str | None]
     allows_new_dependency: Callable[[tuple[Classification, ...], Classification], bool] | None
+    dkms_modules: tuple[DkmsModule, ...] = ()
 
     def dependency(self, entry: SimEntry) -> _Candidate | None:
         key = resolve_simulation_key(entry, self.known.keys())
@@ -449,6 +451,7 @@ def _solve_batch(
                 includes_platform=batch_id == "B6-platform",
                 allow_branch_change=resolver.selection.allow_branch_change,
                 installed=resolver.installed,
+                dkms_modules=resolver.dkms_modules,
             )
             notes = (
                 ("APT simulated the exact package versions.",)
@@ -535,6 +538,7 @@ def build_plan(
     installed: Callable[[str], str | None],
     allows_new_dependency: Callable[[tuple[Classification, ...], Classification], bool]
     | None = None,
+    dkms_modules: tuple[DkmsModule, ...] = (),
 ) -> Plan:
     """Resolve a reproducible plan from observed candidates, their safety tier and APT."""
     known: dict[str, _Candidate] = {}
@@ -579,6 +583,7 @@ def build_plan(
         baseline,
         installed,
         allows_new_dependency,
+        dkms_modules,
     )
     batches: list[Batch] = []
     for batch_id, roots in sorted(groups.items()):

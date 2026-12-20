@@ -136,11 +136,14 @@ def _doctor(root: Path) -> object:
 
 def test_amd_firmware_report_with_reasons(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     report = amd.check_amd_firmware(_doctor(STRIX))  # type: ignore[arg-type]
-    assert report[0].evidence == (
+    assert report[0].evidence[:3] == (
         "card1 mec: 0x00000025",
         "card1 mes: 0x00000083",
         "card1 smc: 0x004d6200",
     )
+    assert report[0].severity.value == "WARNING"
+    assert report[0].evidence[3].startswith("Known-bad firmware FW-2025-001: ")
+    assert "https://gitlab.freedesktop.org/drm/amd/-/issues/4738" in report[0].evidence[3]
     root = tmp_path / "root"
     shutil.copytree(STRIX, root)
     fw = root / "sys/class/drm/card1/device/fw_version"

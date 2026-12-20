@@ -48,7 +48,7 @@ uptriage = "uptriage.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-uptriage = ["profiles/*.toml", "report/schema/*.json"]
+uptriage = ["profiles/*.toml", "policy/*.toml", "report/schema/*.json"]
 
 [tool.ruff]
 line-length = 100
