@@ -256,6 +256,21 @@ def test_cuda_driver_packages_are_quiet_when_pinned(gx10: Path) -> None:
     assert "UPT-DRV-002" not in _ids(_input(gx10))
 
 
+def test_cuda_pins_require_exact_hosts_and_labels(gx10: Path) -> None:
+    _write(
+        gx10,
+        "/etc/apt/preferences.d/uptriage-cuda-driver",
+        # APT matches an origin pin against the exact host and release keys are
+        # exact comma-separated components, so look-alikes must not silence the
+        # finding: a substring check would accept both of these.
+        "Package: nvidia-open\n"
+        "Pin: origin developer.download.nvidia.com.evil.example\nPin-Priority: -1\n\n"
+        "Package: nvidia-driver-open\n"
+        "Pin: release xl=NVIDIA CUDA\nPin-Priority: -1\n\n",
+    )
+    assert "UPT-DRV-002" in _ids(_input(gx10))
+
+
 def test_track_states_that_are_not_reported() -> None:
     for state in (TrackState.ON_TRACK, TrackState.UNKNOWN, TrackState.NOT_APPLICABLE):
         assert drivers.check_vendor_track(_input(GX10, vendor_track=state)) == []

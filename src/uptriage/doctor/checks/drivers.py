@@ -64,8 +64,15 @@ def _matches_package(pattern: str, name: str) -> bool:
 
 
 def _targets_cuda(pin: Pin, label: str) -> bool:
-    text = pin.pin.casefold()
-    return f"l={label}".casefold() in text or "developer.download.nvidia.com" in text
+    kind, _, rest = pin.pin.strip().partition(" ")
+    if kind.casefold() == "release":
+        wanted = f"l={label}".casefold()
+        return any(part.strip().casefold() == wanted for part in rest.split(","))
+    # APT matches an origin pin against the exact host name; a substring check
+    # would also match look-alike hosts such as "developer.download.nvidia.com.evil".
+    if kind.casefold() == "origin":
+        return rest.strip().strip('"').casefold() == "developer.download.nvidia.com"
+    return False
 
 
 def unpinned_cuda_packages(data: DoctorInput, names: tuple[str, ...]) -> list[str]:
